@@ -287,7 +287,7 @@ class MetalBackend : public Backend {
         set(2, y);
         set_params(3, NormParams{static_cast<uint32_t>(c_.hidden_size),
                                  static_cast<float>(c_.rms_norm_eps)});
-        dispatch(T);
+        dispatch_groups(T, 1, kSimdWidth);
     }
 
     void add_to_residual(int64_t T) {

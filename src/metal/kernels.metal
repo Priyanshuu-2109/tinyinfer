@@ -124,18 +124,21 @@ struct NormParams {
     float eps;
 };
 
-// y = w * x / sqrt(mean(x^2) + eps), one thread per position.
-kernel void rms_norm(device const bfloat* w [[buffer(0)]],
-                     device const float* x [[buffer(1)]],
-                     device float* y [[buffer(2)]],
+// y = w * x / sqrt(mean(x^2) + eps). One SIMD group per position; width is a multiple of 4.
+kernel void rms_norm(device const bfloat4* w [[buffer(0)]],
+                     device const float4* x [[buffer(1)]],
+                     device float4* y [[buffer(2)]],
                      constant NormParams& p [[buffer(3)]],
-                     uint t [[thread_position_in_grid]]) {
-    x += t * p.width;
-    y += t * p.width;
+                     uint t [[threadgroup_position_in_grid]],
+                     uint lane [[thread_index_in_simdgroup]],
+                     uint lanes [[threads_per_simdgroup]]) {
+    const uint width4 = p.width / 4;
+    x += t * width4;
+    y += t * width4;
     float sum = 0;
-    for (uint i = 0; i < p.width; ++i) sum += x[i] * x[i];
-    const float scale = rsqrt(sum / p.width + p.eps);
-    for (uint i = 0; i < p.width; ++i) y[i] = float(w[i]) * (x[i] * scale);
+    for (uint i = lane; i < width4; i += lanes) sum += dot(x[i], x[i]);
+    const float scale = rsqrt(simd_sum(sum) / p.width + p.eps);
+    for (uint i = lane; i < width4; i += lanes) y[i] = float4(w[i]) * (x[i] * scale);
 }
 
 // ---------------------------------------------------------------- attention
