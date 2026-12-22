@@ -106,8 +106,9 @@ class MetalBackend : public Backend {
     bool profiling = false;
 
   private:
-    static constexpr int64_t kBatch = 512;     // most positions per command buffer
-    static constexpr int64_t kSimdWidth = 32;  // threads per SIMD group, on every Apple GPU
+    static constexpr int64_t kBatch = 512;       // most positions per command buffer
+    static constexpr int64_t kRowsPerGroup = 8;  // rows per threadgroup in gemv
+    static constexpr int64_t kSimdWidth = 32;    // threads per SIMD group, on every Apple GPU
 
     void compile() {
         NS::Error* error = nullptr;
@@ -157,6 +158,8 @@ class MetalBackend : public Backend {
     Matrix matrix(const TensorView& t) const {
         if (t.shape[1] % quant::kBlock != 0)
             throw std::runtime_error("Metal: row length must be a multiple of 32");
+        if (t.shape[0] % kRowsPerGroup != 0)
+            throw std::runtime_error("Metal: row count must be a multiple of 8");
         const Slice s = slice(t);
         Matrix m{s,
                  s,
@@ -266,7 +269,7 @@ class MetalBackend : public Backend {
         set(3, x);
         set(4, y);
         set_params(5, w.shape);
-        dispatch(w.shape.rows, T);
+        dispatch_groups(w.shape.rows / kRowsPerGroup, T, kSimdWidth);
     }
     void linear(const Matrix& w, const BufferPtr& x, const BufferPtr& y, int64_t T) {
         linear(w, Slice{x.get(), 0}, y, T);

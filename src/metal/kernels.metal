@@ -67,7 +67,13 @@ struct LinearParams {
     uint cols;
 };
 
-// y = W x. One thread computes one output row for one position.
+// y = W x for one position per threadgroup row. The unit of work is a quadgroup: its four threads each
+// take a quarter of one matrix row, as a contiguous run of blocks, and quad_sum() adds the parts up. A
+// threadgroup is one SIMD group, so 8 quadgroups and 8 rows. Cutting rows into quarters rather than 32
+// parts keeps every thread busy: this model's rows are 28 or 152 blocks long, multiples of 4 but not
+// of 32.
+constant constexpr uint kRowsPerGroup = 8;
+
 template <typename Format>
 kernel void gemv(device const uchar* codes [[buffer(0)]],
                  device const half* scales [[buffer(1)]],
@@ -75,20 +81,25 @@ kernel void gemv(device const uchar* codes [[buffer(0)]],
                  device const float* x [[buffer(3)]],
                  device float* y [[buffer(4)]],
                  constant LinearParams& p [[buffer(5)]],
-                 uint2 id [[thread_position_in_grid]]) {
+                 uint2 group [[threadgroup_position_in_grid]],
+                 uint quad [[quadgroup_index_in_threadgroup]],
+                 uint part [[thread_index_in_quadgroup]]) {
     const Weights w{codes, scales, zeros};
     const uint blocks = p.cols / kBlock;
-    device const float4* input = (device const float4*)(x + id.y * p.cols);
+    const uint begin = part * blocks / 4, end = (part + 1) * blocks / 4;
+    const uint row = group.x * kRowsPerGroup + quad;
+    const ulong first = ulong(row) * blocks;
+    device const float4* input = (device const float4*)(x + group.y * p.cols);
     float sum = 0;
-    for (uint b = 0; b < blocks; ++b)
-        sum += Format::dot(w, ulong(id.x) * blocks + b, input + b * 8);
-    y[id.y * p.rows + id.x] = sum;
+    for (uint b = begin; b < end; ++b) sum += Format::dot(w, first + b, input + b * 8);
+    sum = quad_sum(sum);
+    if (part == 0) y[group.y * p.rows + row] = sum;
 }
 
-#define INSTANTIATE(name, Format)                                                       \
-    template [[host_name("gemv_" name)]] kernel void gemv<Format>(                      \
+#define INSTANTIATE(name, Format)                                                          \
+    template [[host_name("gemv_" name)]] kernel void gemv<Format>(                         \
         device const uchar*, device const half*, device const uchar*, device const float*, \
-        device float*, constant LinearParams&, uint2);
+        device float*, constant LinearParams&, uint2, uint, uint);
 INSTANTIATE("BF16", BF16)
 INSTANTIATE("Q8", Q8)
 INSTANTIATE("Q4", Q4)
