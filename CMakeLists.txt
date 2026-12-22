@@ -27,9 +27,11 @@ FetchContent_Declare(Catch2
 FetchContent_MakeAvailable(json Catch2)
 
 add_library(tinyinfer_core
+  src/cpu/kernels.cpp
   src/model/config.cpp
   src/model/safetensors.cpp
-  src/model/weights.cpp)
+  src/model/weights.cpp
+  src/runtime/forward.cpp)
 target_include_directories(tinyinfer_core PUBLIC src)
 target_link_libraries(tinyinfer_core PRIVATE nlohmann_json::nlohmann_json)
 target_compile_options(tinyinfer_core PRIVATE -Wall -Wextra)
@@ -41,6 +43,7 @@ target_compile_options(tinyinfer PRIVATE -Wall -Wextra)
 enable_testing()
 add_executable(tinyinfer_tests
   tests/test_config.cpp
+  tests/test_kernels.cpp
   tests/test_safetensors.cpp
   tests/test_model_files.cpp)
 target_link_libraries(tinyinfer_tests PRIVATE
@@ -49,3 +52,16 @@ target_compile_options(tinyinfer_tests PRIVATE -Wall -Wextra)
 target_compile_definitions(tinyinfer_tests PRIVATE TINYINFER_ROOT="${CMAKE_SOURCE_DIR}")
 include(Catch)
 catch_discover_tests(tinyinfer_tests PROPERTIES SKIP_RETURN_CODE 4)
+
+# Comparison with the HuggingFace dump, one test per stage of the forward pass.
+add_executable(compare_reference tests/compare_reference.cpp)
+target_link_libraries(compare_reference PRIVATE tinyinfer_core)
+target_compile_options(compare_reference PRIVATE -Wall -Wextra)
+set(REFERENCE_PROMPTS chat code multilingual short)
+set(REFERENCE_DIRS ${CMAKE_SOURCE_DIR}/models/Qwen2.5-0.5B-Instruct
+                   ${CMAKE_SOURCE_DIR}/tools/reference/out)
+foreach(stage embed_norm)
+  add_test(NAME "reference: ${stage}"
+    COMMAND compare_reference ${stage} ${REFERENCE_DIRS} ${REFERENCE_PROMPTS})
+  set_tests_properties("reference: ${stage}" PROPERTIES SKIP_RETURN_CODE 4)
+endforeach()
