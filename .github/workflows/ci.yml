@@ -1,0 +1,23 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: macos-15  # Apple Silicon
+    strategy:
+      matrix:
+        include:
+          - name: Release
+            flags: -DCMAKE_BUILD_TYPE=Release
+          - name: Sanitizers
+            flags: -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTINYINFER_SANITIZE=ON
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja clang-format
+      - run: clang-format --dry-run --Werror $(git ls-files '*.h' '*.cpp')
+      - run: cmake -S . -B build -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON ${{ matrix.flags }}
+      - run: cmake --build build
+      # Tests that need the 1 GB model (including every Metal test) skip themselves here.
+      - run: ctest --test-dir build --output-on-failure -j 3
