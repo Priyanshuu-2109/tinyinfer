@@ -22,8 +22,9 @@ namespace {
 
 using tinyinfer::Model;
 
-// Limits for the worst single position of a tensor. FP32 rounding accumulates to roughly 1e-6 -
-// 1e-5 relative error; a real mistake (wrong RoPE pairing, missing bias) gives 1e-2 or more.
+// Limits for the worst single position of a tensor. FP32 rounding gives about 1e-7 to 3e-5 here.
+// Deliberately planted mistakes (RoPE pairing, KV head mapping, missing bias, swapped gate/up, wrong
+// RMSNorm eps) gave 6e-2 or more in the attention and MLP stages.
 constexpr double kMaxRelativeError = 1e-4;
 constexpr double kMinCosine = 1.0 - 1e-6;
 
@@ -100,9 +101,16 @@ void attention(Context& c) {
                 c.model.config().hidden_size);
 }
 
+void mlp(Context& c) {
+    for (int64_t l = 0; l < c.model.config().num_layers; ++l)
+        c.check(layer_name(l, "mlp_out"), c.model.mlp(l, c.reference(layer_name(l, "attn_resid"))),
+                c.model.config().hidden_size);
+}
+
 const std::map<std::string, std::function<void(Context&)>> kStages = {
     {"embed_norm", embed_norm},
     {"attention", attention},
+    {"mlp", mlp},
 };
 
 }  // namespace

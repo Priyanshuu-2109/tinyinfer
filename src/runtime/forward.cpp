@@ -90,6 +90,19 @@ std::vector<float> Model::attention(int64_t layer, const std::vector<float>& x) 
     return out;
 }
 
+std::vector<float> Model::mlp(int64_t layer, const std::vector<float>& x) const {
+    const LayerWeights& w = weights_.layers.at(layer);
+    const int64_t T = positions(x), F = config_.intermediate_size;
+    const std::vector<float> normed = normalize(w.post_attn_norm, x);
+
+    std::vector<float> gate(T * F), up(T * F), out(x.size());
+    cpu::linear(w.gate_proj, normed.data(), T, gate.data());
+    cpu::linear(w.up_proj, normed.data(), T, up.data());
+    for (size_t i = 0; i < gate.size(); ++i) gate[i] = cpu::silu(gate[i]) * up[i];
+    cpu::linear(w.down_proj, gate.data(), T, out.data());
+    return out;
+}
+
 std::vector<float> Model::final_norm(const std::vector<float>& x) const {
     return normalize(weights_.final_norm, x);
 }

@@ -62,6 +62,8 @@ void add_bias(const TensorView& b, int64_t T, float* y) {
         for (int64_t i = 0; i < n; ++i) y[t * n + i] += to_float(data[i]);
 }
 
+float silu(float z) { return z / (1.0f + std::exp(-z)); }
+
 void softmax(float* x, int64_t n) {
     // Subtracting the maximum keeps exp() from overflowing and does not change the result.
     const float max = *std::max_element(x, x + n);

@@ -29,6 +29,7 @@ void linear(const TensorView& w, const float* x, int64_t T, float* y);
 // Adds b, [n] BF16, to each of T rows of y.
 void add_bias(const TensorView& b, int64_t T, float* y);
 
+float silu(float z);
 void softmax(float* x, int64_t n);
 
 // Rotary position embedding: rotates pairs (i, i + D/2) of a D-dimensional head vector by the angle

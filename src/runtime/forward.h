@@ -22,6 +22,8 @@ class Model {
     std::vector<float> embed(const std::vector<int32_t>& tokens) const;
     // Input norm + attention, without the residual add. x is the residual stream from position 0.
     std::vector<float> attention(int64_t layer, const std::vector<float>& x) const;
+    // Post-attention norm + SwiGLU MLP, without the residual add.
+    std::vector<float> mlp(int64_t layer, const std::vector<float>& x) const;
     std::vector<float> final_norm(const std::vector<float>& x) const;
 
   private:

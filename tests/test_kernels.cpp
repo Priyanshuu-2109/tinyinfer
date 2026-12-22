@@ -81,6 +81,13 @@ TEST_CASE("kernels: linear is row-major over positions, and bias adds to every p
     CHECK(std::vector<float>(y, y + 4) == std::vector<float>{-1.5f, -3, 2.5f, 4});
 }
 
+TEST_CASE("kernels: silu") {
+    CHECK(cpu::silu(0.0f) == 0.0f);
+    CHECK_THAT(cpu::silu(1.0f), WithinRel(0.7310586f, 1e-6f));
+    CHECK_THAT(cpu::silu(-200.0f), WithinAbs(0.0, 1e-30));  // exp(200) overflows FP32
+    CHECK(cpu::silu(200.0f) == 200.0f);
+}
+
 TEST_CASE("kernels: softmax") {
     float x[3] = {1000.0f, 1000.0f + std::log(2.0f), -1000.0f};  // naive exp() would overflow
     cpu::softmax(x, 3);
