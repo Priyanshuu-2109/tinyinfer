@@ -72,9 +72,7 @@ def main():
         "environment": environment(),
         "generated_tokens": GENERATE,
         "llama_cpp_commit": sh("git", "-C", LLAMA, "rev-parse", "HEAD").strip(),
-        "gpu_read_bandwidth_gbps": engine("bandwidth")["read_gbps"],
         "matrix_weights": matrix_weights(),
-        "profile_seconds": {f: engine("profile", precision=f, context=512) for f in FORMATS},
         "rows": rows,
     })
 

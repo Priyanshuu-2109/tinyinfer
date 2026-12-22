@@ -91,8 +91,10 @@ set(REFERENCE_DIRS ${CMAKE_SOURCE_DIR}/models/Qwen2.5-0.5B-Instruct
 foreach(backend reference cpu metal)
   if(backend STREQUAL metal)
     set(stages logits greedy_replay generate)  # the module stages need the CPU model
-  else()
+  elseif(backend STREQUAL cpu)
     set(stages embed_norm attention mlp stack logits greedy_replay generate)
+  else()
+    set(stages embed_norm attention mlp stack logits greedy_replay)  # generate: see below
   endif()
   foreach(stage ${stages})
     add_test(NAME "${backend}: ${stage}"
@@ -101,9 +103,13 @@ foreach(backend reference cpu metal)
   endforeach()
 endforeach()
 
-# Generation that recomputes everything at every step, to check the KV cache against. One test per
-# prompt, so that `ctest -j` runs them side by side. Skip them with `ctest -LE slow`.
+# Generation with the slow reference code, one test per prompt, so that `ctest -j` runs them side by
+# side. The uncached version recomputes everything at every step, to check the KV cache against.
+# Skip it with `ctest -LE slow`.
 foreach(prompt ${REFERENCE_PROMPTS})
+  add_test(NAME "reference: generate ${prompt}"
+    COMMAND compare_reference reference generate ${REFERENCE_DIRS} ${prompt})
+  set_tests_properties("reference: generate ${prompt}" PROPERTIES SKIP_RETURN_CODE 4)
   add_test(NAME "reference: generate_uncached ${prompt}"
     COMMAND compare_reference reference generate_uncached ${REFERENCE_DIRS} ${prompt})
   set_tests_properties("reference: generate_uncached ${prompt}" PROPERTIES

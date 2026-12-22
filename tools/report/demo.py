@@ -16,10 +16,10 @@ from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from common import ROOT, SAFETENSORS_DIR, TINYINFER  # noqa: E402
 
-MODEL = ROOT / "models/q4.tinf"
+MODEL = SAFETENSORS_DIR / "q4.tinf"
 QUESTIONS = [
-    "Explain in three sentences why the sky is blue.",
-    "Now say it to a five-year-old.",
+    "Write one short paragraph that opens a story about a lighthouse keeper.",
+    "Suggest a title for it.",
 ]
 COLUMNS, ROWS, SIZE = 84, 22, 20
 BACKGROUND, TEXT, DIM, PROMPT = "#14161a", "#e6e6e6", "#8a919c", "#5aa9ff"
@@ -34,7 +34,7 @@ def record():
             check=True,
         )
     process = subprocess.Popen(
-        [TINYINFER, "chat", "--model", MODEL, "--temperature", "0"],
+        [TINYINFER, "chat", "--model", MODEL],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )  # fmt: skip
 
@@ -86,7 +86,7 @@ def draw(text, font):
 def main():
     turns = record()
     font = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", SIZE)
-    screen, frames = "$ tinyinfer chat --model models/q4.tinf\n> ", []
+    screen, frames = "$ tinyinfer chat --model q4.tinf\n> ", []
 
     def show(text, seconds):
         frames.append((draw(text, font), int(seconds * 1000)))

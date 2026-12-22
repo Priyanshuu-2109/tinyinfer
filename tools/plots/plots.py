@@ -63,12 +63,11 @@ def roofline(theme):
     bench = load("bench.json")
     rows = [r for r in bench["rows"] if r["context"] == 512]
     size = {r["format"]: r["bytes_per_token"] / 1e9 for r in rows if r["engine"] == "metal"}
-    peak, measured = bench["environment"]["peak_memory_gbps"], bench["gpu_read_bandwidth_gbps"]
+    peak = bench["environment"]["peak_memory_gbps"]
     fig, (ax,) = axes(theme, "Decode speed against the memory-bandwidth ceiling",
                       "A decode step reads every weight once, so speed cannot exceed bandwidth / bytes per token. 512-token prompt.")
     x = np.linspace(0.2, 1.1, 200)
-    for bandwidth, style, name in ((peak, "-", f"Apple's specification, {peak:.0f} GB/s"), (measured, (0, (4, 3)), f"Measured GPU read rate, {measured:.0f} GB/s")):
-        ax.plot(x, bandwidth / x, color=theme["muted"], linewidth=1.5, linestyle=style, label=name)
+    ax.plot(x, peak / x, color=theme["muted"], linewidth=1.5, label=f"Ceiling at {peak:.0f} GB/s")
     for engine in ("metal", "llama.cpp"):
         label, color = ENGINES[engine]
         points = {r["format"]: r["decode"]["median"] for r in rows if r["engine"] == engine}
@@ -90,7 +89,7 @@ def context(theme):
             points = [(r["context"], r["decode"]["median"]) for r in rows if r["engine"] == engine and r["format"] == fmt]
             a.plot(*zip(*points), color=theme[color], linewidth=2, marker="o", markersize=6, markeredgecolor=theme["surface"], label=label)
         a.set_title(name, fontsize=10.5, color=theme["ink"], loc="left")
-        a.set(ylim=(0, None), xticks=[128, 512, 1024, 2048], xlabel="Prompt length (tokens)")
+        a.set(ylim=(0, 1.08 * max(r["decode"]["median"] for r in rows)), xticks=[128, 512, 1024, 2048], xlabel="Prompt length (tokens)")
         a.tick_params(axis="x", labelsize=8)
     ax[0].set_ylabel("Decode speed (tokens/s)")
     handles, labels = ax[0].get_legend_handles_labels()
@@ -104,17 +103,17 @@ def speed_quality(theme):
     speed = {(r["engine"], r["format"]): r["decode"]["median"] for r in rows if r["context"] == 512}
     ppl = {"metal": {f: quality["tinyinfer"][f]["perplexity"] for f in FORMATS}, "llama.cpp": quality["llama.cpp"]}
     ppl["cpu"] = ppl["metal"]  # the same weights and arithmetic
-    fig, (ax,) = axes(theme, "Speed against quality", "WikiText-2 perplexity (lower is better) and decode speed after a 512-token prompt.")
+    fig, (ax,) = axes(theme, "Speed against quality", "WikiText-2 perplexity (lower is better). In BF16, llama.cpp and our CPU backend coincide.")
     for engine, (label, color) in ENGINES.items():
         x, y = [speed[engine, f] for f in FORMATS], [ppl[engine][f] for f in FORMATS]
         ax.plot(x, y, color=theme[color], linewidth=1, alpha=0.5)
         dots(ax, theme, x, y, theme[color], label)
-        offset = {"metal": (-8, 9, "right"), "llama.cpp": (8, 7, "left"), "cpu": (0, 11, "center")}[engine]
+        offset = {"metal": (0, 9, "center"), "llama.cpp": (0, -17, "center"), "cpu": (0, 9, "center")}[engine]
         for f, a, b in zip(FORMATS, x, y):
             ax.annotate(FORMATS[f], (a, b), xytext=offset[:2], textcoords="offset points", fontsize=8.5, ha=offset[2], color=theme["ink"])
     ax.margins(0.12, 0.18)
     ax.set(xlabel="Decode speed (tokens/s)", ylabel="Perplexity")
-    legend(ax, theme, loc="upper left")
+    legend(ax, theme, loc="center left")
     return fig
 
 
@@ -127,10 +126,10 @@ def timeline(theme):
             y = [s[fmt][metric]["median"] for s in steps]
             a.plot(x, y, color=theme[color], linewidth=2, marker="o", markersize=5.5, markeredgecolor=theme["surface"], label=label)
         a.set_title(name, fontsize=10.5, color=theme["ink"], loc="left")
-        a.set_xticks(list(x), [f"{s['step']} {s['name']}" for s in steps], rotation=40, ha="right", fontsize=8)
+        a.set_xticks(list(x), ["0 baseline"] + [f"{s['step']} {s['name']}" for s in steps[1:]], rotation=40, ha="right", fontsize=8)
         a.set_ylim(0, None)
     legend(ax[0], theme, loc="upper left")
-    fig.subplots_adjust(top=0.8, bottom=0.31, left=0.06, right=0.99, wspace=0.16)
+    fig.subplots_adjust(top=0.8, bottom=0.27, left=0.06, right=0.99, wspace=0.16)
     return fig
 
 

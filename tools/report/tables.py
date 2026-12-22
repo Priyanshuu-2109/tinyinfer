@@ -89,15 +89,14 @@ def experiments():
     for name, v in variants.items():
         cells = []
         for m in ("decode", "prefill"):
-            cells += [f"{v[m]['median']:.1f}", f"{v[m]['median'] / base[m]['median'] - 1:+.1%}" if v is not base else ""]
+            cells += [f"{v[m]['median']:.0f}", f"{v[m]['median'] / base[m]['median'] - 1:+.1%}" if v is not base else ""]
         rows.append([name, *cells])
     return markdown(["Variant", "Decode", "Change", "Prefill", "Change"], rows)
 
 
 def profile():
     """GPU time per kernel for one INT4 decode step, and the bandwidth of each matrix product."""
-    data = load("bench.json")
-    seconds = data["profile_seconds"]["q4"]
+    seconds = load("profile.json")["seconds"]["q4"]
     layers = json.loads((SAFETENSORS_DIR / "config.json").read_text())["num_hidden_layers"]
     uses = {"896x896": ("Q and output projections", 2 * layers), "128x896": ("K and V projections", 2 * layers),
             "4864x896": ("gate and up projections", 2 * layers), "896x4864": ("down projections", layers),
@@ -131,9 +130,9 @@ def results():
         ppl = quality_data["llama.cpp"][fmt] if engine == "llama.cpp" else quality_data["tinyinfer"][fmt]["perplexity"]
         rows.append([f"{ENGINE_LABELS[engine]}, {LABELS[fmt].split()[0]}", f"{r['decode']['median']:.0f}",
                      f"{r['prefill']['median']:.0f}", f"{r['utilisation']:.0%}" if "utilisation" in r else "",
-                     f"{ppl:.2f}", f"{r['peak_rss_bytes'] / 1e6:.0f}" if "peak_rss_bytes" in r else ""])  # fmt: skip
+                     f"{ppl:.2f}", f"{megabytes(fmt):.0f}"])  # fmt: skip
     return markdown(["Engine and weights", "Decode (tok/s)", "Prefill (tok/s)", "Peak bandwidth used", "Perplexity",
-                     "Memory (MB)"], rows)  # fmt: skip
+                     "Weights (MB)"], rows)  # fmt: skip
 
 
 def contexts():

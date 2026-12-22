@@ -63,7 +63,7 @@
    "megabytes": 277.853184,
    "perplexity": 16.67910072875193,
    "accuracy": 0.672,
-   "decode_tok_s": null,
+   "decode_tok_s": 196.17066223546567,
    "recovered": 0.0,
    "recovered_margin_95": 0.0
   },
@@ -73,7 +73,7 @@
    "megabytes": 524.833792,
    "perplexity": 13.879320774470322,
    "accuracy": 0.688,
-   "decode_tok_s": null,
+   "decode_tok_s": 131.1462308650093,
    "recovered": 0.9979323776223264,
    "recovered_margin_95": 0.045070440152755124
   },
@@ -83,7 +83,7 @@
    "megabytes": 292.762624,
    "perplexity": 16.253421505203733,
    "accuracy": 0.663,
-   "decode_tok_s": null,
+   "decode_tok_s": 191.21584752008522,
    "recovered": 0.14040097781656496,
    "recovered_margin_95": 0.014536263834252747
   },
@@ -93,7 +93,7 @@
    "megabytes": 345.920512,
    "perplexity": 15.959805150885694,
    "accuracy": 0.687,
-   "decode_tok_s": null,
+   "decode_tok_s": 172.79228034936236,
    "recovered": 0.23940356064371351,
    "recovered_margin_95": 0.017704782954169305
   },
@@ -103,7 +103,7 @@
    "megabytes": 350.278656,
    "perplexity": 15.641843778474541,
    "accuracy": 0.675,
-   "decode_tok_s": null,
+   "decode_tok_s": 172.33939281331268,
    "recovered": 0.34869037292673466,
    "recovered_margin_95": 0.022818053696977546
   },
@@ -113,7 +113,7 @@
    "megabytes": 352.515072,
    "perplexity": 15.509916363922962,
    "accuracy": 0.665,
-   "decode_tok_s": null,
+   "decode_tok_s": 172.11347178721886,
    "recovered": 0.39468885934186965,
    "recovered_margin_95": 0.025244268703187543
   },
@@ -123,7 +123,7 @@
    "megabytes": 357.045248,
    "perplexity": 15.243875896678631,
    "accuracy": 0.667,
-   "decode_tok_s": null,
+   "decode_tok_s": 166.1137113242183,
    "recovered": 0.4886500135606369,
    "recovered_margin_95": 0.02734514661287795
   },
@@ -133,7 +133,7 @@
    "megabytes": 366.793728,
    "perplexity": 14.933839365793565,
    "accuracy": 0.679,
-   "decode_tok_s": null,
+   "decode_tok_s": 163.41447727716204,
    "recovered": 0.600241298033193,
    "recovered_margin_95": 0.03079875534659342
   },
@@ -143,7 +143,7 @@
    "megabytes": 397.988864,
    "perplexity": 14.432548471201402,
    "accuracy": 0.676,
-   "decode_tok_s": null,
+   "decode_tok_s": 159.26809660168493,
    "recovered": 0.7856670114584103,
    "recovered_margin_95": 0.03683373604300915
   },
@@ -153,7 +153,7 @@
    "megabytes": 444.724224,
    "perplexity": 14.028666875307753,
    "accuracy": 0.679,
-   "decode_tok_s": null,
+   "decode_tok_s": 146.90737053697302,
    "recovered": 0.9398080427948183,
    "recovered_margin_95": 0.041405825369832165
   },
@@ -163,7 +163,7 @@
    "megabytes": 277.910528,
    "perplexity": 16.59644314601395,
    "accuracy": 0.666,
-   "decode_tok_s": null,
+   "decode_tok_s": 195.3598971918541,
    "recovered": 0.02698030873918827,
    "recovered_margin_95": 0.004522589130141225
   },
@@ -173,7 +173,7 @@
    "megabytes": 278.025216,
    "perplexity": 16.507863386663367,
    "accuracy": 0.679,
-   "decode_tok_s": null,
+   "decode_tok_s": 196.25508018541,
    "recovered": 0.056043247158533274,
    "recovered_margin_95": 0.006918930693740529
   },
@@ -183,7 +183,7 @@
    "megabytes": 278.139904,
    "perplexity": 16.377810649817295,
    "accuracy": 0.679,
-   "decode_tok_s": null,
+   "decode_tok_s": 194.3897053496126,
    "recovered": 0.09899723562298098,
    "recovered_margin_95": 0.00879633090347909
   },
@@ -193,7 +193,7 @@
    "megabytes": 278.426624,
    "perplexity": 16.23450345970197,
    "accuracy": 0.661,
-   "decode_tok_s": null,
+   "decode_tok_s": 195.56587502354202,
    "recovered": 0.14672571997425418,
    "recovered_margin_95": 0.011863226688331065
   },
@@ -203,7 +203,7 @@
    "megabytes": 279.000064,
    "perplexity": 15.994917082400725,
    "accuracy": 0.66,
-   "decode_tok_s": null,
+   "decode_tok_s": 195.34645551578757,
    "recovered": 0.2274689478699776,
    "recovered_margin_95": 0.015654886039446095
   },
@@ -213,7 +213,7 @@
    "megabytes": 286.454784,
    "perplexity": 15.529581928902223,
    "accuracy": 0.655,
-   "decode_tok_s": null,
+   "decode_tok_s": 191.16563388636436,
    "recovered": 0.3878074042984147,
    "recovered_margin_95": 0.024041316346096374
   },
@@ -223,7 +223,7 @@
    "megabytes": 412.496896,
    "perplexity": 14.120331834800764,
    "accuracy": 0.695,
-   "decode_tok_s": null,
+   "decode_tok_s": 157.086262679187,
    "recovered": 0.9044384207761916,
    "recovered_margin_95": 0.040541622395923065
   },
@@ -233,7 +233,7 @@
    "megabytes": 277.910528,
    "perplexity": 16.65599757288717,
    "accuracy": 0.669,
-   "decode_tok_s": null,
+   "decode_tok_s": 195.95835884874464,
    "recovered": 0.007527627520072901,
    "recovered_margin_95": 0.0043227461778517174
   },
@@ -243,7 +243,7 @@
    "megabytes": 278.025216,
    "perplexity": 16.55896400010987,
    "accuracy": 0.663,
-   "decode_tok_s": null,
+   "decode_tok_s": 199.70577223760128,
    "recovered": 0.039258205826709934,
    "recovered_margin_95": 0.006725688044802639
   },
@@ -253,7 +253,7 @@
    "megabytes": 278.139904,
    "perplexity": 16.483404595519197,
    "accuracy": 0.658,
-   "decode_tok_s": null,
+   "decode_tok_s": 189.9202779958069,
    "recovered": 0.06409563240608314,
    "recovered_margin_95": 0.008295811397383732
   },
@@ -263,7 +263,7 @@
    "megabytes": 279.80288,
    "perplexity": 16.433163084959464,
    "accuracy": 0.657,
-   "decode_tok_s": null,
+   "decode_tok_s": 192.97216947532334,
    "recovered": 0.08067381680371709,
    "recovered_margin_95": 0.010135283956270476
   },
@@ -273,7 +273,7 @@
    "megabytes": 284.218368,
    "perplexity": 16.31035455959564,
    "accuracy": 0.649,
-   "decode_tok_s": null,
+   "decode_tok_s": 194.10320528082033,
    "recovered": 0.12141125390367408,
    "recovered_margin_95": 0.014642139396160705
   },
@@ -283,7 +283,7 @@
    "megabytes": 375.223296,
    "perplexity": 15.444391064674518,
    "accuracy": 0.655,
-   "decode_tok_s": null,
+   "decode_tok_s": 165.77861050906566,
    "recovered": 0.4176808753942237,
    "recovered_margin_95": 0.030853652450556525
   },
@@ -293,7 +293,7 @@
    "megabytes": 431.879168,
    "perplexity": 14.808607604802509,
    "accuracy": 0.677,
-   "decode_tok_s": null,
+   "decode_tok_s": 155.48990188810708,
    "recovered": 0.645974208610277,
    "recovered_margin_95": 0.038243593247475845
   },
@@ -303,7 +303,7 @@
    "megabytes": 279.22944,
    "perplexity": 16.089003473310346,
    "accuracy": 0.665,
-   "decode_tok_s": null,
+   "decode_tok_s": 193.71385935008126,
    "recovered": 0.19561750533417266,
    "recovered_margin_95": 0.016177967936974354
   },
@@ -313,7 +313,7 @@
    "megabytes": 347.296768,
    "perplexity": 15.410897236396668,
    "accuracy": 0.667,
-   "decode_tok_s": null,
+   "decode_tok_s": 174.00104876413374,
    "recovered": 0.42947114768787026,
    "recovered_margin_95": 0.026894814997887425
   },

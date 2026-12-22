@@ -1,0 +1,55 @@
+{
+ "environment": {
+  "date": "2026-12-22",
+  "chip": "Apple M4",
+  "memory_gb": 16.0,
+  "macos": "27.2.1",
+  "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
+  "power": "AC",
+  "low_power_mode": false,
+  "commit": "acf936a",
+  "peak_memory_gbps": 120.0
+ },
+ "context": 512,
+ "seconds": {
+  "bf16": {
+   "(GPU time)": 0.0131,
+   "(wall time)": 0.01343,
+   "add_and_norm": 0.0006536,
+   "attention": 0.0006427,
+   "gemv_BF16 128x896": 0.0003417,
+   "gemv_BF16 151936x896": 0.003397,
+   "gemv_BF16 4864x896": 0.005511,
+   "gemv_BF16 896x4864": 0.002797,
+   "gemv_BF16 896x896": 0.001154,
+   "store_kv": 0.0001115,
+   "swiglu": 6.24e-05
+  },
+  "q8": {
+   "(GPU time)": 0.007399,
+   "(wall time)": 0.007699,
+   "add_and_norm": 0.0006609,
+   "attention": 0.0006346,
+   "gemv_Q8 128x896": 0.0004077,
+   "gemv_Q8 151936x896": 0.001758,
+   "gemv_Q8 4864x896": 0.003129,
+   "gemv_Q8 896x4864": 0.001606,
+   "gemv_Q8 896x896": 0.000767,
+   "store_kv": 0.0001336,
+   "swiglu": 8.483e-05
+  },
+  "q4": {
+   "(GPU time)": 0.004798,
+   "(wall time)": 0.005099,
+   "add_and_norm": 0.0005467,
+   "attention": 0.0006264,
+   "gemv_Q4 128x896": 0.0003033,
+   "gemv_Q4 151936x896": 0.0009212,
+   "gemv_Q4 4864x896": 0.001957,
+   "gemv_Q4 896x4864": 0.0009417,
+   "gemv_Q4 896x896": 0.0005042,
+   "store_kv": 0.000105,
+   "swiglu": 7.625e-05
+  }
+ }
+}

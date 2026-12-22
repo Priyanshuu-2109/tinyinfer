@@ -122,7 +122,8 @@
     2.292977039718025
    ],
    "int8": [],
-   "accuracy": 0.672
+   "accuracy": 0.672,
+   "decode_tok_s": 196.17066223546567
   },
   {
    "policy": "uniform INT8",
@@ -404,7 +405,8 @@
     "model.layers.23.mlp.down_proj.weight",
     "model.embed_tokens.weight"
    ],
-   "accuracy": 0.688
+   "accuracy": 0.688,
+   "decode_tok_s": 131.1462308650093
   },
   {
    "policy": "first and last layers",
@@ -531,7 +533,8 @@
     "model.layers.23.mlp.up_proj.weight",
     "model.layers.23.mlp.down_proj.weight"
    ],
-   "accuracy": 0.663
+   "accuracy": 0.663,
+   "decode_tok_s": 191.21584752008522
   },
   {
    "policy": "sensitivity",
@@ -645,7 +648,8 @@
    "int8": [
     "model.embed_tokens.weight"
    ],
-   "accuracy": 0.687
+   "accuracy": 0.687,
+   "decode_tok_s": 172.79228034936236
   },
   {
    "policy": "sensitivity",
@@ -761,7 +765,8 @@
     "model.layers.2.mlp.down_proj.weight",
     "model.layers.23.mlp.down_proj.weight"
    ],
-   "accuracy": 0.675
+   "accuracy": 0.675,
+   "decode_tok_s": 172.33939281331268
   },
   {
    "policy": "sensitivity",
@@ -879,7 +884,8 @@
     "model.layers.6.mlp.gate_proj.weight",
     "model.layers.0.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.665
+   "accuracy": 0.665,
+   "decode_tok_s": 172.11347178721886
   },
   {
    "policy": "sensitivity",
@@ -1002,7 +1008,8 @@
     "model.layers.0.mlp.up_proj.weight",
     "model.layers.3.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.667
+   "accuracy": 0.667,
+   "decode_tok_s": 166.1137113242183
   },
   {
    "policy": "sensitivity",
@@ -1135,7 +1142,8 @@
     "model.layers.2.mlp.gate_proj.weight",
     "model.layers.15.mlp.gate_proj.weight"
    ],
-   "accuracy": 0.679
+   "accuracy": 0.679,
+   "decode_tok_s": 163.41447727716204
   },
   {
    "policy": "sensitivity",
@@ -1288,7 +1296,8 @@
     "model.layers.3.mlp.up_proj.weight",
     "model.layers.20.mlp.down_proj.weight"
    ],
-   "accuracy": 0.676
+   "accuracy": 0.676,
+   "decode_tok_s": 159.26809660168493
   },
   {
    "policy": "sensitivity",
@@ -1481,7 +1490,8 @@
     "model.layers.9.mlp.up_proj.weight",
     "model.layers.15.self_attn.o_proj.weight"
    ],
-   "accuracy": 0.679
+   "accuracy": 0.679,
+   "decode_tok_s": 146.90737053697302
   },
   {
    "policy": "sensitivity per byte",
@@ -1595,7 +1605,8 @@
    "int8": [
     "model.layers.0.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.666
+   "accuracy": 0.666,
+   "decode_tok_s": 195.3598971918541
   },
   {
    "policy": "sensitivity per byte",
@@ -1711,7 +1722,8 @@
     "model.layers.8.self_attn.v_proj.weight",
     "model.layers.2.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.679
+   "accuracy": 0.679,
+   "decode_tok_s": 196.25508018541
   },
   {
    "policy": "sensitivity per byte",
@@ -1829,7 +1841,8 @@
     "model.layers.3.self_attn.v_proj.weight",
     "model.layers.17.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.679
+   "accuracy": 0.679,
+   "decode_tok_s": 194.3897053496126
   },
   {
    "policy": "sensitivity per byte",
@@ -1952,7 +1965,8 @@
     "model.layers.20.self_attn.v_proj.weight",
     "model.layers.7.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.661
+   "accuracy": 0.661,
+   "decode_tok_s": 195.56587502354202
   },
   {
    "policy": "sensitivity per byte",
@@ -2085,7 +2099,8 @@
     "model.layers.22.self_attn.v_proj.weight",
     "model.layers.21.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.66
+   "accuracy": 0.66,
+   "decode_tok_s": 195.34645551578757
   },
   {
    "policy": "sensitivity per byte",
@@ -2238,7 +2253,8 @@
     "model.layers.17.self_attn.q_proj.weight",
     "model.layers.8.self_attn.o_proj.weight"
    ],
-   "accuracy": 0.655
+   "accuracy": 0.655,
+   "decode_tok_s": 191.16563388636436
   },
   {
    "policy": "sensitivity per byte",
@@ -2431,7 +2447,8 @@
     "model.layers.14.mlp.down_proj.weight",
     "model.embed_tokens.weight"
    ],
-   "accuracy": 0.695
+   "accuracy": 0.695,
+   "decode_tok_s": 157.086262679187
   },
   {
    "policy": "proxy",
@@ -2545,7 +2562,8 @@
    "int8": [
     "model.layers.16.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.669
+   "accuracy": 0.669,
+   "decode_tok_s": 195.95835884874464
   },
   {
    "policy": "proxy",
@@ -2661,7 +2679,8 @@
     "model.layers.0.self_attn.v_proj.weight",
     "model.layers.18.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.663
+   "accuracy": 0.663,
+   "decode_tok_s": 199.70577223760128
   },
   {
    "policy": "proxy",
@@ -2779,7 +2798,8 @@
     "model.layers.20.self_attn.v_proj.weight",
     "model.layers.17.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.658
+   "accuracy": 0.658,
+   "decode_tok_s": 189.9202779958069
   },
   {
    "policy": "proxy",
@@ -2902,7 +2922,8 @@
     "model.layers.19.self_attn.v_proj.weight",
     "model.layers.21.self_attn.o_proj.weight"
    ],
-   "accuracy": 0.657
+   "accuracy": 0.657,
+   "decode_tok_s": 192.97216947532334
   },
   {
    "policy": "proxy",
@@ -3035,7 +3056,8 @@
     "model.layers.10.self_attn.o_proj.weight",
     "model.layers.12.self_attn.o_proj.weight"
    ],
-   "accuracy": 0.649
+   "accuracy": 0.649,
+   "decode_tok_s": 194.10320528082033
   },
   {
    "policy": "proxy",
@@ -3188,7 +3210,8 @@
     "model.layers.4.mlp.up_proj.weight",
     "model.layers.8.mlp.up_proj.weight"
    ],
-   "accuracy": 0.655
+   "accuracy": 0.655,
+   "decode_tok_s": 165.77861050906566
   },
   {
    "policy": "proxy",
@@ -3381,7 +3404,8 @@
     "model.layers.4.mlp.down_proj.weight",
     "model.layers.17.self_attn.q_proj.weight"
    ],
-   "accuracy": 0.677
+   "accuracy": 0.677,
+   "decode_tok_s": 155.48990188810708
   },
   {
    "policy": "random",
@@ -7093,7 +7117,8 @@
     "model.layers.22.self_attn.v_proj.weight",
     "model.layers.23.self_attn.v_proj.weight"
    ],
-   "accuracy": 0.665
+   "accuracy": 0.665,
+   "decode_tok_s": 193.71385935008126
   },
   {
    "policy": "value projections and head",
@@ -7231,7 +7256,8 @@
     "model.layers.23.self_attn.v_proj.weight",
     "model.embed_tokens.weight"
    ],
-   "accuracy": 0.667
+   "accuracy": 0.667,
+   "decode_tok_s": 174.00104876413374
   }
  ],
  "bf16": {
