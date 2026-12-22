@@ -20,6 +20,7 @@
 
 namespace {
 
+using tinyinfer::KVCache;
 using tinyinfer::Model;
 
 // Limits for the worst single position of a tensor. FP32 rounding gives about 1e-7 to 3e-5 here.
@@ -96,8 +97,12 @@ std::vector<float> layer_input(const Context& c, int64_t layer) {
 }
 
 void attention(Context& c) {
+    const auto attend = [&](int64_t layer, const std::vector<float>& x) {
+        KVCache cache(c.model.config(), x.size() / c.model.config().hidden_size);
+        return c.model.attention(layer, x, cache);
+    };
     for (int64_t l = 0; l < c.model.config().num_layers; ++l)
-        c.check(layer_name(l, "attn_out"), c.model.attention(l, layer_input(c, l)),
+        c.check(layer_name(l, "attn_out"), attend(l, layer_input(c, l)),
                 c.model.config().hidden_size);
 }
 
@@ -146,8 +151,10 @@ bool same_token(const Context& c, const char* what, int64_t index, int32_t ours,
 void stack(Context& c) {
     const auto& config = c.model.config();
     const int64_t V = config.vocab_size;
-    const std::vector<float> hidden = c.model.forward(
-        c.reference_tokens("tokens"), [&](const std::string& name, const std::vector<float>& x) {
+    const std::vector<int32_t> tokens = c.reference_tokens("tokens");
+    KVCache cache(config, tokens.size());
+    const std::vector<float> hidden =
+        c.model.forward(tokens, cache, [&](const std::string& name, const std::vector<float>& x) {
             c.check(name, x, config.hidden_size);
         });
     c.ok &= c.compared == 4 * config.num_layers + 2;  // every activation was reported
@@ -180,25 +187,31 @@ void greedy_replay(Context& c) {
     const size_t first = sequence.size() - 1;  // this position predicts the first new token
     for (size_t i = 0; i + 1 < expected.size(); ++i) sequence.push_back(expected[i].first);
 
-    const std::vector<float> hidden = c.model.forward(sequence);
+    KVCache cache(c.model.config(), sequence.size());
+    const std::vector<float> hidden = c.model.forward(sequence, cache);
     const std::vector<float> logits = c.model.logits({hidden.begin() + first * H, hidden.end()});
     for (size_t i = 0; i < expected.size(); ++i)
         c.ok &= same_token(c, "greedy token", i, top2(&logits[i * V], V).first, expected[i]);
 }
 
-// The real thing: generate token by token. Slow, as without a KV cache every step recomputes the
-// whole sequence. Stops at the first divergence, since everything after it would differ anyway.
-void generate(Context& c) {
+// The real thing: generate token by token, either with the KV cache or recomputing the whole
+// sequence at every step (slow). Both must give HuggingFace's tokens, and so the same as each
+// other. Stops at the first divergence, since everything after it would differ anyway.
+void generate(Context& c, bool cached) {
     const int64_t H = c.model.config().hidden_size, V = c.model.config().vocab_size;
     const std::vector<Top2> expected = reference_greedy(c);
     std::vector<int32_t> sequence = c.reference_tokens("tokens");
+    KVCache cache(c.model.config(), sequence.size() + expected.size());
+    std::vector<int32_t> pending = sequence;  // not in the cache yet
     size_t matched = 0;
     for (; matched < expected.size(); ++matched) {
-        const std::vector<float> hidden = c.model.forward(sequence);
+        if (!cached) cache.set_length(0);
+        const std::vector<float> hidden = c.model.forward(cached ? pending : sequence, cache);
         const std::vector<float> logits = c.model.logits({hidden.end() - H, hidden.end()});
         const int32_t token = top2(logits.data(), V).first;
         if (!same_token(c, "first divergence at token", matched, token, expected[matched])) break;
-        sequence.push_back(expected[matched].first);  // equal to ours, except after a near-tie
+        pending = {expected[matched].first};  // equal to ours, except after a near-tie
+        sequence.push_back(pending[0]);
     }
     c.ok &= matched == expected.size();
     std::fprintf(stderr, "%s: %zu/%zu generated tokens match\n", c.prompt.c_str(), matched,
@@ -206,8 +219,13 @@ void generate(Context& c) {
 }
 
 const std::map<std::string, std::function<void(Context&)>> kStages = {
-    {"embed_norm", embed_norm}, {"attention", attention},         {"mlp", mlp},
-    {"stack", stack},           {"greedy_replay", greedy_replay}, {"generate", generate},
+    {"embed_norm", embed_norm},
+    {"attention", attention},
+    {"mlp", mlp},
+    {"stack", stack},
+    {"greedy_replay", greedy_replay},
+    {"generate", [](Context& c) { generate(c, true); }},
+    {"generate_uncached", [](Context& c) { generate(c, false); }},
 };
 
 }  // namespace
