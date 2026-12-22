@@ -7,7 +7,7 @@
   "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
   "power": "AC",
   "low_power_mode": false,
-  "commit": "acf936a",
+  "commit": "d5c32d7",
   "peak_memory_gbps": 120.0
  },
  "prompt_tokens": 512,
@@ -15,7 +15,7 @@
   {
    "step": 0,
    "name": "baseline Metal backend",
-   "commit": "56e8793",
+   "commit": "7351171",
    "bf16": {
     "decode": {
      "median": 13.510289025996997,
@@ -128,7 +128,7 @@
   {
    "step": 1,
    "name": "parallel attention",
-   "commit": "d3cc3b2",
+   "commit": "82f3b9d",
    "bf16": {
     "decode": {
      "median": 37.14500918683215,
@@ -241,7 +241,7 @@
   {
    "step": 2,
    "name": "parallel RMSNorm",
-   "commit": "fe575e8",
+   "commit": "d27bbb0",
    "bf16": {
     "decode": {
      "median": 44.83581016500506,
@@ -354,7 +354,7 @@
   {
    "step": 3,
    "name": "quadgroup GEMV",
-   "commit": "b971a2e",
+   "commit": "0ae5140",
    "bf16": {
     "decode": {
      "median": 72.25973854748742,
@@ -467,7 +467,7 @@
   {
    "step": 4,
    "name": "wide loads",
-   "commit": "129f2ee",
+   "commit": "f4c199e",
    "bf16": {
     "decode": {
      "median": 73.20104557731601,
@@ -580,7 +580,7 @@
   {
    "step": 5,
    "name": "concurrent dispatch",
-   "commit": "fceac82",
+   "commit": "7c06bb6",
    "bf16": {
     "decode": {
      "median": 74.93071692093459,
@@ -693,7 +693,7 @@
   {
    "step": 6,
    "name": "kernel fusion",
-   "commit": "e1a0f3a",
+   "commit": "e9e8fed",
    "bf16": {
     "decode": {
      "median": 73.69154112522367,
@@ -806,7 +806,7 @@
   {
    "step": 7,
    "name": "specialised attention",
-   "commit": "e63b9ea",
+   "commit": "462d02b",
    "bf16": {
     "decode": {
      "median": 75.46391877225817,
@@ -919,7 +919,7 @@
   {
    "step": 8,
    "name": "early submission",
-   "commit": "a84ad80",
+   "commit": "dfb56c6",
    "bf16": {
     "decode": {
      "median": 75.74982959418008,
@@ -1032,7 +1032,7 @@
   {
    "step": 9,
    "name": "matrix kernel for prefill",
-   "commit": "1148a9c",
+   "commit": "c8968e1",
    "bf16": {
     "decode": {
      "median": 76.94852129117128,
@@ -1145,7 +1145,7 @@
   {
    "step": 10,
    "name": "lean prompt attention",
-   "commit": "00f9606",
+   "commit": "e0088cb",
    "bf16": {
     "decode": {
      "median": 76.92092729336233,

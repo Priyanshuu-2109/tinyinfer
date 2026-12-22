@@ -15,6 +15,9 @@ from markdown_it import MarkdownIt
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
+REPOSITORY = "https://github.com/Priyanshuu-2109/tinyinfer/blob/main/"
+ROOT = Path(__file__).resolve().parents[2]
+
 STYLE = """
 @page { size: A4; margin: 18mm 17mm; }
 body { font: 10.5pt/1.5 -apple-system, "Helvetica Neue", sans-serif; color: #1a1a1a; }
@@ -46,6 +49,12 @@ def to_html(source):
     for heading, content in zip(tokens, tokens[1:]):
         if heading.type == "heading_open":
             heading.attrSet("id", slug(content.content))
+    for token in (child for t in tokens for child in t.children or []):
+        link = token.attrGet("href") if token.type == "link_open" else None
+        if link and not re.match(r"https?:|#", link):  # a local path would only work on this computer
+            path, _, anchor = link.partition("#")
+            target = (source.parent / path).resolve().relative_to(ROOT)
+            token.attrSet("href", f"{REPOSITORY}{target}" + (f"#{anchor}" if anchor else ""))
     body = parser.renderer.render(tokens, parser.options, {})
     return f'<!doctype html><meta charset="utf-8"><title>{source.stem}</title><style>{STYLE}</style>{body}'
 
