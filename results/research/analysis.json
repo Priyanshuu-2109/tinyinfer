@@ -1,0 +1,358 @@
+{
+ "sensitivity": {
+  "sum_of_single_increases": 0.1705249973234863,
+  "all_int4_increase": 0.17023047320601403,
+  "clearly_harmful": 57,
+  "clearly_helpful": 11,
+  "reliability": 0.8690670730485445,
+  "by_type": {
+   "q": {
+    "tensors": 24,
+    "share_of_parameters": 0.03900626886463896,
+    "share_of_loss": 0.0264012864818042
+   },
+   "k": {
+    "tensors": 24,
+    "share_of_parameters": 0.0055723241235198515,
+    "share_of_loss": 0.03571740201109259
+   },
+   "v": {
+    "tensors": 24,
+    "share_of_parameters": 0.0055723241235198515,
+    "share_of_loss": 0.21012807267920142
+   },
+   "o": {
+    "tensors": 24,
+    "share_of_parameters": 0.03900626886463896,
+    "share_of_loss": 0.051715351317627195
+   },
+   "gate": {
+    "tensors": 24,
+    "share_of_parameters": 0.21174831669375435,
+    "share_of_loss": 0.12191551043090092
+   },
+   "up": {
+    "tensors": 24,
+    "share_of_parameters": 0.21174831669375435,
+    "share_of_loss": 0.06335858148555498
+   },
+   "down": {
+    "tensors": 24,
+    "share_of_parameters": 0.21174831669375435,
+    "share_of_loss": 0.24816314545773485
+   },
+   "embedding / head": {
+    "tensors": 1,
+    "share_of_parameters": 0.2755978639424193,
+    "share_of_loss": 0.24260065013608384
+   }
+  }
+ },
+ "policies": [
+  {
+   "policy": "uniform INT4",
+   "k": 0,
+   "megabytes": 277.853184,
+   "perplexity": 16.67910072875193,
+   "accuracy": 0.672,
+   "decode_tok_s": null,
+   "recovered": 0.0,
+   "recovered_margin_95": 0.0
+  },
+  {
+   "policy": "uniform INT8",
+   "k": 169,
+   "megabytes": 524.833792,
+   "perplexity": 13.879320774470322,
+   "accuracy": 0.688,
+   "decode_tok_s": null,
+   "recovered": 0.9979323776223264,
+   "recovered_margin_95": 0.045070440152755124
+  },
+  {
+   "policy": "first and last layers",
+   "k": 14,
+   "megabytes": 292.762624,
+   "perplexity": 16.253421505203733,
+   "accuracy": 0.663,
+   "decode_tok_s": null,
+   "recovered": 0.14040097781656496,
+   "recovered_margin_95": 0.014536263834252747
+  },
+  {
+   "policy": "sensitivity",
+   "k": 1,
+   "megabytes": 345.920512,
+   "perplexity": 15.959805150885694,
+   "accuracy": 0.687,
+   "decode_tok_s": null,
+   "recovered": 0.23940356064371351,
+   "recovered_margin_95": 0.017704782954169305
+  },
+  {
+   "policy": "sensitivity",
+   "k": 3,
+   "megabytes": 350.278656,
+   "perplexity": 15.641843778474541,
+   "accuracy": 0.675,
+   "decode_tok_s": null,
+   "recovered": 0.34869037292673466,
+   "recovered_margin_95": 0.022818053696977546
+  },
+  {
+   "policy": "sensitivity",
+   "k": 5,
+   "megabytes": 352.515072,
+   "perplexity": 15.509916363922962,
+   "accuracy": 0.665,
+   "decode_tok_s": null,
+   "recovered": 0.39468885934186965,
+   "recovered_margin_95": 0.025244268703187543
+  },
+  {
+   "policy": "sensitivity",
+   "k": 10,
+   "megabytes": 357.045248,
+   "perplexity": 15.243875896678631,
+   "accuracy": 0.667,
+   "decode_tok_s": null,
+   "recovered": 0.4886500135606369,
+   "recovered_margin_95": 0.02734514661287795
+  },
+  {
+   "policy": "sensitivity",
+   "k": 20,
+   "megabytes": 366.793728,
+   "perplexity": 14.933839365793565,
+   "accuracy": 0.679,
+   "decode_tok_s": null,
+   "recovered": 0.600241298033193,
+   "recovered_margin_95": 0.03079875534659342
+  },
+  {
+   "policy": "sensitivity",
+   "k": 40,
+   "megabytes": 397.988864,
+   "perplexity": 14.432548471201402,
+   "accuracy": 0.676,
+   "decode_tok_s": null,
+   "recovered": 0.7856670114584103,
+   "recovered_margin_95": 0.03683373604300915
+  },
+  {
+   "policy": "sensitivity",
+   "k": 80,
+   "megabytes": 444.724224,
+   "perplexity": 14.028666875307753,
+   "accuracy": 0.679,
+   "decode_tok_s": null,
+   "recovered": 0.9398080427948183,
+   "recovered_margin_95": 0.041405825369832165
+  },
+  {
+   "policy": "sensitivity per byte",
+   "k": 1,
+   "megabytes": 277.910528,
+   "perplexity": 16.59644314601395,
+   "accuracy": 0.666,
+   "decode_tok_s": null,
+   "recovered": 0.02698030873918827,
+   "recovered_margin_95": 0.004522589130141225
+  },
+  {
+   "policy": "sensitivity per byte",
+   "k": 3,
+   "megabytes": 278.025216,
+   "perplexity": 16.507863386663367,
+   "accuracy": 0.679,
+   "decode_tok_s": null,
+   "recovered": 0.056043247158533274,
+   "recovered_margin_95": 0.006918930693740529
+  },
+  {
+   "policy": "sensitivity per byte",
+   "k": 5,
+   "megabytes": 278.139904,
+   "perplexity": 16.377810649817295,
+   "accuracy": 0.679,
+   "decode_tok_s": null,
+   "recovered": 0.09899723562298098,
+   "recovered_margin_95": 0.00879633090347909
+  },
+  {
+   "policy": "sensitivity per byte",
+   "k": 10,
+   "megabytes": 278.426624,
+   "perplexity": 16.23450345970197,
+   "accuracy": 0.661,
+   "decode_tok_s": null,
+   "recovered": 0.14672571997425418,
+   "recovered_margin_95": 0.011863226688331065
+  },
+  {
+   "policy": "sensitivity per byte",
+   "k": 20,
+   "megabytes": 279.000064,
+   "perplexity": 15.994917082400725,
+   "accuracy": 0.66,
+   "decode_tok_s": null,
+   "recovered": 0.2274689478699776,
+   "recovered_margin_95": 0.015654886039446095
+  },
+  {
+   "policy": "sensitivity per byte",
+   "k": 40,
+   "megabytes": 286.454784,
+   "perplexity": 15.529581928902223,
+   "accuracy": 0.655,
+   "decode_tok_s": null,
+   "recovered": 0.3878074042984147,
+   "recovered_margin_95": 0.024041316346096374
+  },
+  {
+   "policy": "sensitivity per byte",
+   "k": 80,
+   "megabytes": 412.496896,
+   "perplexity": 14.120331834800764,
+   "accuracy": 0.695,
+   "decode_tok_s": null,
+   "recovered": 0.9044384207761916,
+   "recovered_margin_95": 0.040541622395923065
+  },
+  {
+   "policy": "proxy",
+   "k": 1,
+   "megabytes": 277.910528,
+   "perplexity": 16.65599757288717,
+   "accuracy": 0.669,
+   "decode_tok_s": null,
+   "recovered": 0.007527627520072901,
+   "recovered_margin_95": 0.0043227461778517174
+  },
+  {
+   "policy": "proxy",
+   "k": 3,
+   "megabytes": 278.025216,
+   "perplexity": 16.55896400010987,
+   "accuracy": 0.663,
+   "decode_tok_s": null,
+   "recovered": 0.039258205826709934,
+   "recovered_margin_95": 0.006725688044802639
+  },
+  {
+   "policy": "proxy",
+   "k": 5,
+   "megabytes": 278.139904,
+   "perplexity": 16.483404595519197,
+   "accuracy": 0.658,
+   "decode_tok_s": null,
+   "recovered": 0.06409563240608314,
+   "recovered_margin_95": 0.008295811397383732
+  },
+  {
+   "policy": "proxy",
+   "k": 10,
+   "megabytes": 279.80288,
+   "perplexity": 16.433163084959464,
+   "accuracy": 0.657,
+   "decode_tok_s": null,
+   "recovered": 0.08067381680371709,
+   "recovered_margin_95": 0.010135283956270476
+  },
+  {
+   "policy": "proxy",
+   "k": 20,
+   "megabytes": 284.218368,
+   "perplexity": 16.31035455959564,
+   "accuracy": 0.649,
+   "decode_tok_s": null,
+   "recovered": 0.12141125390367408,
+   "recovered_margin_95": 0.014642139396160705
+  },
+  {
+   "policy": "proxy",
+   "k": 40,
+   "megabytes": 375.223296,
+   "perplexity": 15.444391064674518,
+   "accuracy": 0.655,
+   "decode_tok_s": null,
+   "recovered": 0.4176808753942237,
+   "recovered_margin_95": 0.030853652450556525
+  },
+  {
+   "policy": "proxy",
+   "k": 80,
+   "megabytes": 431.879168,
+   "perplexity": 14.808607604802509,
+   "accuracy": 0.677,
+   "decode_tok_s": null,
+   "recovered": 0.645974208610277,
+   "recovered_margin_95": 0.038243593247475845
+  },
+  {
+   "policy": "value projections",
+   "k": 24,
+   "megabytes": 279.22944,
+   "perplexity": 16.089003473310346,
+   "accuracy": 0.665,
+   "decode_tok_s": null,
+   "recovered": 0.19561750533417266,
+   "recovered_margin_95": 0.016177967936974354
+  },
+  {
+   "policy": "value projections and head",
+   "k": 25,
+   "megabytes": 347.296768,
+   "perplexity": 15.410897236396668,
+   "accuracy": 0.667,
+   "decode_tok_s": null,
+   "recovered": 0.42947114768787026,
+   "recovered_margin_95": 0.026894814997887425
+  },
+  {
+   "policy": "random",
+   "k": 5,
+   "megabytes": 282.50951680000003,
+   "perplexity": 16.61744973675529,
+   "recovered": 0.020153989311548465,
+   "recovered_min": -0.013930552998308884,
+   "recovered_max": 0.050140403169796934
+  },
+  {
+   "policy": "random",
+   "k": 10,
+   "megabytes": 285.3996544,
+   "perplexity": 16.490638777051497,
+   "recovered": 0.06175481750385501,
+   "recovered_min": 0.03668948465484132,
+   "recovered_max": 0.09161498379464247
+  },
+  {
+   "policy": "random",
+   "k": 20,
+   "megabytes": 296.6964224,
+   "perplexity": 16.417238239110194,
+   "recovered": 0.08599774344572138,
+   "recovered_min": 0.03723579940897671,
+   "recovered_max": 0.1076268985474802
+  },
+  {
+   "policy": "random",
+   "k": 40,
+   "megabytes": 350.4850944,
+   "perplexity": 15.838370956043066,
+   "recovered": 0.2823105399430322,
+   "recovered_min": 0.1394059588591037,
+   "recovered_max": 0.46888447376650233
+  },
+  {
+   "policy": "random",
+   "k": 80,
+   "megabytes": 375.108608,
+   "perplexity": 15.462692794849005,
+   "recovered": 0.413003731615998,
+   "recovered_min": 0.28520273272308766,
+   "recovered_max": 0.676025269026401
+  }
+ ]
+}

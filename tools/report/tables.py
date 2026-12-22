@@ -71,13 +71,138 @@ def significance():
     return markdown(["Change", "NLL per token", "Answers lost", "Answers gained", "p (accuracy)"], rows)
 
 
-TABLES = {f.__name__: f for f in (quality, quality_llama, significance)}
+def timeline():
+    rows, before = [], None
+    for s in load("kernel_timeline.json")["steps"]:
+        speed = {m: {f: s[f][m]["median"] for f in ("bf16", "q8", "q4")} for m in ("decode", "prefill")}
+        change = [f"{speed[m]['q4'] / before[m]['q4'] - 1:+.1%}" if before else "" for m in speed]
+        rows.append([f"{s['step']} {s['name']}", *(f"{v:.1f}" for v in speed["decode"].values()), change[0],
+                     f"{speed['prefill']['q4']:.0f}", change[1]])  # fmt: skip
+        before = speed
+    return markdown(["Step", "Decode BF16", "INT8", "INT4", "Change", "Prefill INT4", "Change"], rows)
+
+
+def experiments():
+    variants = {n: v["q4"] for n, v in load("kernel_experiments.json")["variants"].items()}
+    base = variants["current"]
+    rows = []
+    for name, v in variants.items():
+        cells = []
+        for m in ("decode", "prefill"):
+            cells += [f"{v[m]['median']:.1f}", f"{v[m]['median'] / base[m]['median'] - 1:+.1%}" if v is not base else ""]
+        rows.append([name, *cells])
+    return markdown(["Variant", "Decode", "Change", "Prefill", "Change"], rows)
+
+
+def profile():
+    """GPU time per kernel for one INT4 decode step, and the bandwidth of each matrix product."""
+    data = load("bench.json")
+    seconds = data["profile_seconds"]["q4"]
+    layers = json.loads((SAFETENSORS_DIR / "config.json").read_text())["num_hidden_layers"]
+    uses = {"896x896": ("Q and output projections", 2 * layers), "128x896": ("K and V projections", 2 * layers),
+            "4864x896": ("gate and up projections", 2 * layers), "896x4864": ("down projections", layers),
+            "151936x896": ("output head", 1)}  # fmt: skip
+    kernels = {k: s for k, s in seconds.items() if not k.startswith("(")}
+    rows = []
+    for name, s in sorted(kernels.items(), key=lambda item: -item[1]):
+        text, bandwidth = f"`{name}`", ""
+        if " " in name:
+            what, count = uses[name.split()[1]]
+            text = f"{text}: {what}"
+            bandwidth = f"{math.prod(map(int, name.split()[1].split('x'))) * count * BYTES['q4'] / s / 1e9:.0f}"
+        rows.append([text, f"{s * 1e3:.2f}", bandwidth])
+    rows.append(["Sum, every kernel run alone", f"{sum(kernels.values()) * 1e3:.2f}", ""])
+    rows.append(["Real step, GPU time", f"{seconds['(GPU time)'] * 1e3:.2f}", ""])
+    rows.append(["Real step, wall time", f"{seconds['(wall time)'] * 1e3:.2f}", ""])
+    return markdown(["Kernel", "ms per token", "Weights read (GB/s)"], rows)
+
+
+ENGINE_LABELS = {"metal": "tinyinfer, Metal", "llama.cpp": "llama.cpp, Metal", "cpu": "tinyinfer, CPU"}
+
+
+def speeds(context=512):
+    return {(r["engine"], r["format"]): r for r in load("bench.json")["rows"] if r["context"] == context}
+
+
+def results():
+    """The README's main table."""
+    quality_data, rows = load("quality.json"), []
+    for (engine, fmt), r in sorted(speeds().items(), key=lambda i: list(ENGINE_LABELS).index(i[0][0])):
+        ppl = quality_data["llama.cpp"][fmt] if engine == "llama.cpp" else quality_data["tinyinfer"][fmt]["perplexity"]
+        rows.append([f"{ENGINE_LABELS[engine]}, {LABELS[fmt].split()[0]}", f"{r['decode']['median']:.0f}",
+                     f"{r['prefill']['median']:.0f}", f"{r['utilisation']:.0%}" if "utilisation" in r else "",
+                     f"{ppl:.2f}", f"{r['peak_rss_bytes'] / 1e6:.0f}" if "peak_rss_bytes" in r else ""])  # fmt: skip
+    return markdown(["Engine and weights", "Decode (tok/s)", "Prefill (tok/s)", "Peak bandwidth used", "Perplexity",
+                     "Memory (MB)"], rows)  # fmt: skip
+
+
+def contexts():
+    data = {(r["engine"], r["format"], r["context"]): r for r in load("bench.json")["rows"]}
+    lengths = sorted({c for _, _, c in data})
+    rows = []
+    for metric in ("decode", "prefill"):
+        for engine, name in ENGINE_LABELS.items():
+            for fmt in ("bf16", "q8", "q4"):
+                rows.append([f"{metric}: {name}, {LABELS[fmt].split()[0]}",
+                             *(f"{data[engine, fmt, c][metric]['median']:.0f}" for c in lengths)])  # fmt: skip
+    return markdown(["Tokens/s after a prompt of", *(str(c) for c in lengths)], rows)
+
+
+def ratio():
+    data = {(r["engine"], r["format"], r["context"]): r for r in load("bench.json")["rows"]}
+    lengths = sorted({c for _, _, c in data})
+    rows = [[f"{metric}, {LABELS[fmt].split()[0]}",
+             *(f"{data['metal', fmt, c][metric]['median'] / data['llama.cpp', fmt, c][metric]['median']:.2f}×" for c in lengths)]
+            for metric in ("decode", "prefill") for fmt in ("bf16", "q8", "q4")]  # fmt: skip
+    return markdown(["tinyinfer / llama.cpp", *(str(c) for c in lengths)], rows)
+
+
+def ceiling():
+    """Theoretical and achieved decode speed after a 512-token prompt."""
+    data = load("bench.json")
+    peak, rows = data["environment"]["peak_memory_gbps"], []
+    for fmt in ("bf16", "q8", "q4"):
+        r = speeds()["metal", fmt]
+        rows.append([LABELS[fmt].split()[0], f"{r['bytes_per_token'] / 1e6:.0f}", f"{peak * 1e9 / r['bytes_per_token']:.0f}",
+                     f"{r['decode']['median']:.0f}", f"{r['achieved_gbps']:.0f}", f"{r['utilisation']:.0%}"])  # fmt: skip
+    return markdown(["Weights", "MB read per token", "Ceiling (tok/s)", "Measured (tok/s)", "GB/s", "Of peak"], rows)
+
+
+def sensitivity():
+    rows = [[f"`{kind}`" if t["tensors"] > 1 else kind, str(t["tensors"]), f"{t['share_of_parameters']:.1%}",
+             f"{t['share_of_loss']:.1%}", f"{t['share_of_loss'] / t['share_of_parameters']:.1f}×"]
+            for kind, t in load("research/analysis.json")["sensitivity"]["by_type"].items()]  # fmt: skip
+    return markdown(["Tensor type", "Tensors", "Share of weights", "Share of INT4 loss", "Loss per weight vs average"], rows)
+
+
+def proxies():
+    rows = [[c["label"], f"{c['spearman']:+.2f}", f"{c['ci95'][0]:+.2f} to {c['ci95'][1]:+.2f}"]
+            for c in load("research/proxies.json")["correlation"].values()]  # fmt: skip
+    return markdown(["Signal", "Rank correlation with measured loss", "95% interval"], rows)
+
+
+def policies():
+    rows = []
+    for r in sorted(load("research/analysis.json")["policies"], key=lambda r: (r["policy"] != "uniform INT4", r["policy"], r["k"])):
+        spread = (f"{r['recovered']:.0%} ({r['recovered_min']:.0%} to {r['recovered_max']:.0%})" if r["policy"] == "random"
+                  else f"{r['recovered']:.0%} ± {r['recovered_margin_95']:.0%}")  # fmt: skip
+        rows.append([r["policy"], str(r["k"]), f"{r['megabytes']:.1f}", f"{r['perplexity']:.3f}", spread,
+                     f"{r['accuracy']:.1%}" if "accuracy" in r else "",
+                     f"{r['decode_tok_s']:.0f}" if r.get("decode_tok_s") else ""])  # fmt: skip
+    return markdown(["Policy", "Tensors in INT8", "Size (MB)", "Perplexity", "INT4 loss recovered", "ARC-Easy",
+                     "Decode (tok/s)"], rows)  # fmt: skip
+
+
+TABLES = {f.__name__: f for f in (quality, quality_llama, significance, timeline, experiments, profile, results, contexts,
+                                  ratio, ceiling, sensitivity, proxies, policies)}  # fmt: skip
 
 
 def main():
     check, stale = "--check" in sys.argv[1:], []
     for path in [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]:
         text = path.read_text()
+        missing = set(re.findall(r"<!-- table:(\w+) -->", text)) - set(TABLES)
+        assert not missing, f"{path.name}: unknown tables {missing}"
         new = re.sub(
             r"(<!-- table:(\w+) -->\n).*?(<!-- end table -->)",
             lambda m: f"{m[1]}{TABLES[m[2]]()}\n{m[3]}",

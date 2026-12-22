@@ -104,6 +104,25 @@ class MetalBackend : public Backend {
         return logits;
     }
 
+    // Reads `bytes` of memory on the GPU and returns the bytes per second.
+    double read_bandwidth(int64_t bytes) {
+        constexpr int64_t kPerThread = 4096;  // as in read_memory
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        const BufferPtr data = buffer(bytes / sizeof(float)), out = buffer(1);
+        std::memset(data->contents(), 1, bytes);  // touch every page first
+        double best = 0;
+        for (int i = 0; i < 20; ++i) {
+            begin();
+            use("read_memory");
+            set(0, data);
+            set(1, out);
+            dispatch(bytes / kPerThread);
+            finish();
+            best = std::max(best, static_cast<double>(bytes) / last_gpu_seconds);
+        }
+        return best;
+    }
+
     std::map<std::string, double> profile;  // GPU seconds by kernel, filled while profiling
     bool profiling = false;
     double last_gpu_seconds = 0;  // of the latest command buffer
@@ -446,6 +465,10 @@ class MetalBackend : public Backend {
 std::unique_ptr<Backend> make_metal_backend(std::shared_ptr<const ModelFile> file,
                                             const BackendOptions& options) {
     return std::make_unique<MetalBackend>(std::move(file), options.context);
+}
+
+double metal_read_bandwidth(std::shared_ptr<const ModelFile> file) {
+    return MetalBackend(std::move(file), 1).read_bandwidth(int64_t{1} << 30);
 }
 
 std::map<std::string, double> profile_metal(std::shared_ptr<const ModelFile> file, int64_t context,

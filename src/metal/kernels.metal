@@ -351,3 +351,20 @@ kernel void attention(device const float* q [[buffer(0)]],
     }
     result[thread_id] = merged / merged_total;
 }
+
+// ---------------------------------------------------------------- bandwidth test
+
+// Reads 4 KB of consecutive memory per thread and does almost nothing with it: an estimate of the
+// memory bandwidth a kernel can reach in practice.
+constant constexpr uint kReadVectors = 256;  // 4 KB per thread
+
+kernel void read_memory(device const uint4* data [[buffer(0)]],
+                        device uint* out [[buffer(1)]],
+                        uint id [[thread_position_in_grid]],
+                        uint group [[threadgroup_position_in_grid]]) {
+    data += ulong(id) * kReadVectors;
+    uint4 sum = 0;
+    for (uint i = 0; i < kReadVectors; ++i) sum ^= data[i];
+    // Practically never true, but the compiler cannot know, so the reads stay.
+    if (all(sum == uint4(0x9E3779B9))) out[0] = group;
+}

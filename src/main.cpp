@@ -32,6 +32,7 @@ commands:
   quantize   convert a model: --format or --precision, and --output FILE.tinf
   bench      time prefill and decode, print JSON
   profile    GPU time per kernel (--context, --tokens), print JSON
+  bandwidth  measure how fast the GPU can read memory, print JSON
   perplexity score a text file (--text), print JSON
   choice     answer multiple-choice questions (--questions), print JSON
 
@@ -274,6 +275,14 @@ int profile(Options& options) {
     return 0;
 }
 
+int bandwidth(Options& options) {
+    const std::string model = options.text("model", kDefaultModel);
+    options.reject_unknown();
+    std::printf("{\"read_gbps\": %.1f}\n",
+                metal_read_bandwidth(std::make_shared<const ModelFile>(model)) / 1e9);
+    return 0;
+}
+
 int perplexity(Options& options) {
     const std::string model = options.text("model", kDefaultModel);
     const std::string text = options.text("text", "");
@@ -321,14 +330,9 @@ int chat(Options& options) {
 
 int main(int argc, char** argv) {
     const std::map<std::string, std::function<int(Options&)>> commands = {
-        {"info", info},
-        {"generate", generate},
-        {"chat", chat},
-        {"bench", bench},
-        {"quantize", quantize},
-        {"profile", profile},
-        {"perplexity", perplexity},
-        {"choice", choice}};
+        {"info", info},           {"generate", generate},     {"chat", chat},
+        {"bench", bench},         {"quantize", quantize},     {"profile", profile},
+        {"bandwidth", bandwidth}, {"perplexity", perplexity}, {"choice", choice}};
     const auto command = commands.find(argc > 1 ? argv[1] : "");
     if (command == commands.end()) {
         std::fputs(kUsage, stderr);

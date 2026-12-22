@@ -19,4 +19,8 @@ std::unique_ptr<Backend> make_metal_backend(std::shared_ptr<const ModelFile> fil
 std::map<std::string, double> profile_metal(std::shared_ptr<const ModelFile> file, int64_t context,
                                             int64_t tokens, int64_t repeats);
 
+// The best rate, in bytes per second, at which the GPU can read 1 GB of memory: a practical ceiling
+// for decode, below the chip's theoretical one.
+double metal_read_bandwidth(std::shared_ptr<const ModelFile> file);
+
 }  // namespace tinyinfer
