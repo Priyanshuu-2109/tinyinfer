@@ -29,7 +29,7 @@ struct NormParams {
     uint32_t has_update;
 };
 struct AttentionParams {
-    uint32_t heads, kv_heads, dim, start, capacity;
+    uint32_t heads, kv_heads, start, capacity;
 };
 
 // A position inside a GPU buffer.
@@ -120,10 +120,15 @@ class MetalBackend : public Backend {
         const auto source = NS::String::string(kKernelsSource, NS::UTF8StringEncoding);
         const auto library = NS::TransferPtr(device_->newLibrary(source, options.get(), &error));
         if (!library) throw metal_error("cannot compile kernels", error);
+        const auto constants = NS::TransferPtr(MTL::FunctionConstantValues::alloc()->init());
+        const auto dim = static_cast<uint32_t>(c_.head_dim());
+        constants->setConstantValue(&dim, MTL::DataTypeUInt, NS::UInteger(0));
         const NS::Array* names = library->functionNames();
         for (NS::UInteger i = 0; i < names->count(); ++i) {
             const auto* name = static_cast<NS::String*>(names->object(i));
-            const auto function = NS::TransferPtr(library->newFunction(name));
+            const auto function =
+                NS::TransferPtr(library->newFunction(name, constants.get(), &error));
+            if (!function) throw metal_error(name->utf8String(), error);
             auto pipeline =
                 NS::TransferPtr(device_->newComputePipelineState(function.get(), &error));
             if (!pipeline) throw metal_error(name->utf8String(), error);
@@ -307,7 +312,6 @@ class MetalBackend : public Backend {
         const Layer& l = layers_[index];
         const AttentionParams p{static_cast<uint32_t>(c_.num_heads),
                                 static_cast<uint32_t>(c_.num_kv_heads),
-                                static_cast<uint32_t>(c_.head_dim()),
                                 static_cast<uint32_t>(length_), static_cast<uint32_t>(capacity_)};
         const size_t cache_offset =
             index * c_.num_kv_heads * capacity_ * c_.head_dim() * sizeof(float);

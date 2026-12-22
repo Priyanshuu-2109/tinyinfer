@@ -147,19 +147,22 @@ kernel void add_and_norm(device const bfloat4* w [[buffer(0)]],
 
 // ---------------------------------------------------------------- attention
 
+// The head dimension is fixed when the kernels are compiled for a model, so that the loops over it can
+// be unrolled.
+constant uint kDim [[function_constant(0)]];
+constant uint kDim4 = kDim / 4;
+
 struct AttentionParams {
     uint heads;
     uint kv_heads;
-    uint dim;
     uint start;     // tokens already in the cache
     uint capacity;  // positions per head in the cache
 };
 
 // Rotates pairs (i, i + dim/2) by the angle of position pos. The table holds cos and sin per pair.
 template <typename Out>
-inline void rotate_head(device const float* in, Out out, device const float2* table, uint pos,
-                        uint dim) {
-    const uint half_dim = dim / 2;
+inline void rotate_head(device const float* in, Out out, device const float2* table, uint pos) {
+    const uint half_dim = kDim / 2;
     table += pos * half_dim;
     for (uint i = 0; i < half_dim; ++i) {
         const float a = in[i], b = in[i + half_dim];
@@ -177,10 +180,10 @@ kernel void store_kv(device const float* k [[buffer(0)]],
                      device const float2* table [[buffer(4)]],
                      constant AttentionParams& p [[buffer(5)]],
                      uint2 id [[thread_position_in_grid]]) {
-    const uint from = (id.y * p.kv_heads + id.x) * p.dim;
-    const uint to = (id.x * p.capacity + p.start + id.y) * p.dim;
-    rotate_head(k + from, key_cache + to, table, p.start + id.y, p.dim);
-    for (uint i = 0; i < p.dim; ++i) value_cache[to + i] = v[from + i];
+    const uint from = (id.y * p.kv_heads + id.x) * kDim;
+    const uint to = (id.x * p.capacity + p.start + id.y) * kDim;
+    rotate_head(k + from, key_cache + to, table, p.start + id.y);
+    for (uint i = 0; i < kDim; ++i) value_cache[to + i] = v[from + i];
 }
 
 // Attention of one query head (rotated here) at one position, in a single pass over the cache. The softmax is
@@ -197,7 +200,7 @@ kernel void attention(device const float* q [[buffer(0)]],
                       device const float2* table [[buffer(4)]],
                       constant AttentionParams& p [[buffer(5)]],
                       threadgroup float* shared_total [[threadgroup(0)]],  // [simd groups, 2]
-                      threadgroup float4* shared_sum [[threadgroup(1)]],   // [simd groups, dim4]
+                      threadgroup float4* shared_sum [[threadgroup(1)]],   // [simd groups, dim / 4]
                       uint2 id [[threadgroup_position_in_grid]],
                       uint thread_id [[thread_index_in_threadgroup]],
                       uint2 group_size [[threads_per_threadgroup]],
@@ -206,43 +209,42 @@ kernel void attention(device const float* q [[buffer(0)]],
                       uint lane [[thread_index_in_simdgroup]]) {
     constexpr uint kMaxDim4 = 32;  // head_dim <= 128, checked by the host
     const uint threads = group_size.x;
-    const uint dim4 = p.dim / 4;
-    const uint row = (id.y * p.heads + id.x) * p.dim;
-    const uint cache_row = id.x / (p.heads / p.kv_heads) * p.capacity * p.dim;
+    const uint row = (id.y * p.heads + id.x) * kDim;
+    const uint cache_row = id.x / (p.heads / p.kv_heads) * p.capacity * kDim;
     float4 query[kMaxDim4];
-    rotate_head(q + row, (thread float*)query, table, p.start + id.y, p.dim);
-    device const float4* key = (device const float4*)(key_cache + cache_row) + thread_id * dim4;
-    device const float4* value = (device const float4*)(value_cache + cache_row) + thread_id * dim4;
-    const float scale = rsqrt(float(p.dim));
+    rotate_head(q + row, (thread float*)query, table, p.start + id.y);
+    device const float4* key = (device const float4*)(key_cache + cache_row) + thread_id * kDim4;
+    device const float4* value = (device const float4*)(value_cache + cache_row) + thread_id * kDim4;
+    const float scale = rsqrt(float(kDim));
     const uint visible = p.start + id.y + 1;
 
     float4 sum[kMaxDim4];
-    for (uint i = 0; i < dim4; ++i) sum[i] = 0;
+    for (uint i = 0; i < kDim4; ++i) sum[i] = 0;
     float largest = -MAXFLOAT, total = 0;
     for (uint s = thread_id; s < visible; s += threads) {
         float score = 0;
-        for (uint i = 0; i < dim4; ++i) score += dot(query[i], key[i]);
+        for (uint i = 0; i < kDim4; ++i) score += dot(query[i], key[i]);
         score *= scale;
         if (score > largest) {
             const float shrink = exp(largest - score);
-            for (uint i = 0; i < dim4; ++i) sum[i] *= shrink;
+            for (uint i = 0; i < kDim4; ++i) sum[i] *= shrink;
             total *= shrink;
             largest = score;
         }
         const float weight = exp(score - largest);
         total += weight;
-        for (uint i = 0; i < dim4; ++i) sum[i] += weight * value[i];
-        key += threads * dim4;
-        value += threads * dim4;
+        for (uint i = 0; i < kDim4; ++i) sum[i] += weight * value[i];
+        key += threads * kDim4;
+        value += threads * kDim4;
     }
 
     const float group_largest = simd_max(largest);
     const float rescale = exp(largest - group_largest);  // 0 for threads that saw no position
     total = simd_sum(total * rescale);
-    for (uint i = 0; i < dim4; ++i) sum[i] = simd_sum(sum[i] * rescale);
+    for (uint i = 0; i < kDim4; ++i) sum[i] = simd_sum(sum[i] * rescale);
     device float4* result = (device float4*)(out + row);
     if (simd_count == 1) {
-        if (lane < dim4) result[lane] = sum[lane] / total;
+        if (lane < kDim4) result[lane] = sum[lane] / total;
         return;
     }
 
@@ -250,16 +252,16 @@ kernel void attention(device const float* q [[buffer(0)]],
         shared_total[2 * simd_id] = group_largest;
         shared_total[2 * simd_id + 1] = total;
     }
-    if (lane < dim4) shared_sum[simd_id * dim4 + lane] = sum[lane];
+    if (lane < kDim4) shared_sum[simd_id * kDim4 + lane] = sum[lane];
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (thread_id >= dim4) return;
+    if (thread_id >= kDim4) return;
     float overall = -MAXFLOAT;
     for (uint g = 0; g < simd_count; ++g) overall = max(overall, shared_total[2 * g]);
     float4 merged = 0;
     float merged_total = 0;
     for (uint g = 0; g < simd_count; ++g) {
         const float f = exp(shared_total[2 * g] - overall);
-        merged += f * shared_sum[g * dim4 + thread_id];
+        merged += f * shared_sum[g * kDim4 + thread_id];
         merged_total += f * shared_total[2 * g + 1];
     }
     result[thread_id] = merged / merged_total;
