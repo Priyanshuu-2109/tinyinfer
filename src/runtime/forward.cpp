@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <stdexcept>
 
 namespace tinyinfer {
@@ -25,6 +26,41 @@ int64_t Model::positions(const std::vector<float>& x) const {
     if (size / config_.hidden_size > config_.max_position_embeddings)
         throw std::invalid_argument("sequence longer than max_position_embeddings");
     return size / config_.hidden_size;
+}
+
+std::vector<float> Model::forward(const std::vector<int32_t>& tokens,
+                                  const Observer& observe) const {
+    const auto report = [&](const char* name, const std::vector<float>& activation) {
+        if (observe) observe(name, activation);
+    };
+    std::vector<float> x = embed(tokens);
+    report("embed", x);
+
+    const auto add_to_residual = [&](int64_t layer, const char* module,
+                                     const std::vector<float>& out) {
+        for (size_t i = 0; i < x.size(); ++i) x[i] += out[i];
+        if (!observe) return;
+        char name[48];
+        std::snprintf(name, sizeof(name), "layer_%02d_%s_out", static_cast<int>(layer), module);
+        observe(name, out);
+        std::snprintf(name, sizeof(name), "layer_%02d_%s_resid", static_cast<int>(layer), module);
+        observe(name, x);
+    };
+    for (int64_t l = 0; l < config_.num_layers; ++l) {
+        add_to_residual(l, "attn", attention(l, x));
+        add_to_residual(l, "mlp", mlp(l, x));
+    }
+
+    x = final_norm(x);
+    report("final_norm", x);
+    return x;
+}
+
+std::vector<float> Model::logits(const std::vector<float>& hidden) const {
+    const int64_t T = positions(hidden);
+    std::vector<float> out(T * config_.vocab_size);
+    cpu::linear(weights_.lm_head, hidden.data(), T, out.data());
+    return out;
 }
 
 std::vector<float> Model::embed(const std::vector<int32_t>& tokens) const {

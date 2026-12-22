@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,9 @@
 
 namespace tinyinfer {
 
+// Receives intermediate activations by name; the names match tools/reference/dump.py.
+using Observer = std::function<void(const std::string& name, const std::vector<float>& activation)>;
+
 // Uncached reference forward pass. Activations are [T, hidden], row-major: one row per position.
 class Model {
   public:
@@ -17,6 +21,15 @@ class Model {
     explicit Model(const std::string& dir);
 
     const ModelConfig& config() const { return config_; }
+
+    // The whole stack: token ids -> hidden states after the final norm. Activations are reported
+    // only if an observer is given: the module outputs and the residual stream after each addition.
+    std::vector<float> forward(const std::vector<int32_t>& tokens,
+                               const Observer& observe = {}) const;
+
+    // Hidden states -> logits, [T, vocab]. Separate from forward() because generation needs only
+    // the last position's logits, and the output head is over a quarter of the weights.
+    std::vector<float> logits(const std::vector<float>& hidden) const;
 
     // The stages of the forward pass, public so that each can be tested alone.
     std::vector<float> embed(const std::vector<int32_t>& tokens) const;

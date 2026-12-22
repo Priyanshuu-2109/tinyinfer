@@ -43,6 +43,7 @@ target_compile_options(tinyinfer PRIVATE -Wall -Wextra)
 enable_testing()
 add_executable(tinyinfer_tests
   tests/test_config.cpp
+  tests/test_forward.cpp
   tests/test_kernels.cpp
   tests/test_safetensors.cpp
   tests/test_model_files.cpp)
@@ -60,7 +61,7 @@ target_compile_options(compare_reference PRIVATE -Wall -Wextra)
 set(REFERENCE_PROMPTS chat code multilingual short)
 set(REFERENCE_DIRS ${CMAKE_SOURCE_DIR}/models/Qwen2.5-0.5B-Instruct
                    ${CMAKE_SOURCE_DIR}/tools/reference/out)
-foreach(stage embed_norm attention mlp)
+foreach(stage embed_norm attention mlp stack)
   add_test(NAME "reference: ${stage}"
     COMMAND compare_reference ${stage} ${REFERENCE_DIRS} ${REFERENCE_PROMPTS})
   set_tests_properties("reference: ${stage}" PROPERTIES SKIP_RETURN_CODE 4)

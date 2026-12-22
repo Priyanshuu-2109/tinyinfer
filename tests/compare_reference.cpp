@@ -23,8 +23,8 @@ namespace {
 using tinyinfer::Model;
 
 // Limits for the worst single position of a tensor. FP32 rounding gives about 1e-7 to 3e-5 here.
-// Deliberately planted mistakes (RoPE pairing, KV head mapping, missing bias, swapped gate/up, wrong
-// RMSNorm eps) gave 6e-2 or more in the attention and MLP stages.
+// Deliberately planted mistakes (RoPE pairing, KV head mapping, missing bias, swapped gate/up,
+// wrong RMSNorm eps) gave 6e-2 or more in the attention and MLP stages.
 constexpr double kMaxRelativeError = 1e-4;
 constexpr double kMinCosine = 1.0 - 1e-6;
 
@@ -107,10 +107,64 @@ void mlp(Context& c) {
                 c.model.config().hidden_size);
 }
 
+// The two largest entries of a row of logits.
+struct Top2 {
+    int32_t first, second;
+    float margin;  // logit(first) - logit(second)
+};
+
+Top2 top2(const float* row, int64_t n) {
+    int64_t first = 0, second = 1;
+    if (row[second] > row[first]) std::swap(first, second);
+    for (int64_t i = 2; i < n; ++i) {
+        if (row[i] > row[first]) {
+            second = first;
+            first = i;
+        } else if (row[i] > row[second]) {
+            second = i;
+        }
+    }
+    return {static_cast<int32_t>(first), static_cast<int32_t>(second), row[first] - row[second]};
+}
+
+// When HuggingFace's two best logits are closer than this, FP32 rounding alone can swap them. Logit
+// errors here are below 1e-3, so the difference of two logits is off by less than 2e-3.
+constexpr float kTieMargin = 2e-3f;
+
+// Compares one chosen token with HuggingFace's. The runner-up is accepted, and reported, only at a
+// near-tie.
+bool same_token(const Context& c, const char* what, int64_t index, int32_t ours, const Top2& hf) {
+    if (ours == hf.first) return true;
+    const bool tie = ours == hf.second && hf.margin < kTieMargin;
+    std::fprintf(stderr, "%s: %s %lld: ours %d, HF %d (runner-up %d, top-2 margin %.4g): %s\n",
+                 c.prompt.c_str(), what, static_cast<long long>(index), ours, hf.first, hf.second,
+                 hf.margin, tie ? "near-tie, accepted" : "MISMATCH");
+    return tie;
+}
+
+// The whole forward pass, where errors accumulate from layer to layer.
+void stack(Context& c) {
+    const auto& config = c.model.config();
+    const int64_t V = config.vocab_size;
+    const std::vector<float> hidden = c.model.forward(
+        c.reference_tokens("tokens"), [&](const std::string& name, const std::vector<float>& x) {
+            c.check(name, x, config.hidden_size);
+        });
+    c.ok &= c.compared == 4 * config.num_layers + 2;  // every activation was reported
+
+    const std::vector<float> logits = c.model.logits(hidden);
+    c.check("logits", logits, V);
+    const std::vector<float> reference = c.reference("logits");
+    for (size_t t = 0; t < logits.size() / V; ++t)
+        c.ok &= same_token(c, "top-1 at position", t, top2(&logits[t * V], V).first,
+                           top2(&reference[t * V], V));
+}
+
 const std::map<std::string, std::function<void(Context&)>> kStages = {
     {"embed_norm", embed_norm},
     {"attention", attention},
     {"mlp", mlp},
+    {"stack", stack},
 };
 
 }  // namespace
