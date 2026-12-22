@@ -235,13 +235,25 @@ class MetalBackend : public Backend {
         encoder_ = commands_->computeCommandEncoder(MTL::DispatchTypeConcurrent);
     }
 
+    // Sends what was encoded so far to the GPU and continues in a new command buffer, so that the
+    // GPU is already working while the CPU encodes the rest. Command buffers run in order.
+    void submit() {
+        encoder_->endEncoding();
+        commands_->commit();
+        if (!first_) first_ = commands_;
+        begin();
+    }
+
     void finish() {
         encoder_->endEncoding();
         commands_->commit();
         commands_->waitUntilCompleted();
-        if (commands_->status() == MTL::CommandBufferStatusError)
-            throw metal_error("command buffer failed", commands_->error());
-        last_gpu_seconds = commands_->GPUEndTime() - commands_->GPUStartTime();
+        if (!first_) first_ = commands_;
+        for (const MTL::CommandBuffer* c : {first_, commands_})
+            if (c->status() == MTL::CommandBufferStatusError)
+                throw metal_error("command buffer failed", c->error());
+        last_gpu_seconds = commands_->GPUEndTime() - first_->GPUStartTime();
+        first_ = nullptr;
     }
 
     // Kernels may overlap on the GPU unless a barrier separates them. One is needed wherever a
@@ -379,6 +391,7 @@ class MetalBackend : public Backend {
             encode_attention(l, T);
             norm(layers_[l].post_attn_norm, T, true);
             encode_mlp(l, T);
+            if (l == 0) submit();
         }
         if (wanted > 0) {
             norm(final_norm_, T, true);
@@ -408,6 +421,7 @@ class MetalBackend : public Backend {
 
     // The command buffer being recorded.
     MTL::CommandBuffer* commands_ = nullptr;
+    MTL::CommandBuffer* first_ = nullptr;  // the first of this pass, if there are several
     MTL::ComputeCommandEncoder* encoder_ = nullptr;
     MTL::ComputePipelineState* pipeline_ = nullptr;
     std::string current_;
