@@ -1,7 +1,7 @@
 // Compares the engine with the HuggingFace FP32 dump (tools/reference/dump.py), one stage at a
 // time.
 //
-//   compare_reference <stage> <model-dir> <reference-dir> <prompt>...
+//   compare_reference <backend> <stage> <model-dir> <reference-dir> <prompt>...
 //
 // Module stages feed HuggingFace's own activations into one module, so an error there cannot come
 // from an earlier part of the model.
@@ -16,10 +16,12 @@
 #include <map>
 
 #include "npy.h"
+#include "runtime/backend.h"
 #include "runtime/forward.h"
 
 namespace {
 
+using tinyinfer::Backend;
 using tinyinfer::KVCache;
 using tinyinfer::Model;
 
@@ -30,7 +32,8 @@ constexpr double kMaxRelativeError = 1e-4;
 constexpr double kMinCosine = 1.0 - 1e-6;
 
 struct Context {
-    const Model& model;
+    Backend& backend;    // whole-model stages
+    const Model& model;  // module stages: the CPU model behind the backend
     std::string prompt;
     std::string dir;  // reference files of this prompt
     bool ok = true;
@@ -181,15 +184,13 @@ std::vector<Top2> reference_greedy(const Context& c) {
 // see test_forward.cpp), so by induction this implies that token-by-token generation gives the same
 // text.
 void greedy_replay(Context& c) {
-    const int64_t H = c.model.config().hidden_size, V = c.model.config().vocab_size;
+    const int64_t V = c.model.config().vocab_size;
     const std::vector<Top2> expected = reference_greedy(c);
     std::vector<int32_t> sequence = c.reference_tokens("tokens");
-    const size_t first = sequence.size() - 1;  // this position predicts the first new token
     for (size_t i = 0; i + 1 < expected.size(); ++i) sequence.push_back(expected[i].first);
 
-    KVCache cache(c.model.config(), sequence.size());
-    const std::vector<float> hidden = c.model.forward(sequence, cache);
-    const std::vector<float> logits = c.model.logits({hidden.begin() + first * H, hidden.end()});
+    c.backend.truncate(0);
+    const std::vector<float> logits = c.backend.forward(sequence, expected.size());
     for (size_t i = 0; i < expected.size(); ++i)
         c.ok &= same_token(c, "greedy token", i, top2(&logits[i * V], V).first, expected[i]);
 }
@@ -198,16 +199,15 @@ void greedy_replay(Context& c) {
 // sequence at every step (slow). Both must give HuggingFace's tokens, and so the same as each
 // other. Stops at the first divergence, since everything after it would differ anyway.
 void generate(Context& c, bool cached) {
-    const int64_t H = c.model.config().hidden_size, V = c.model.config().vocab_size;
+    const int64_t V = c.model.config().vocab_size;
     const std::vector<Top2> expected = reference_greedy(c);
     std::vector<int32_t> sequence = c.reference_tokens("tokens");
-    KVCache cache(c.model.config(), sequence.size() + expected.size());
     std::vector<int32_t> pending = sequence;  // not in the cache yet
+    c.backend.truncate(0);
     size_t matched = 0;
     for (; matched < expected.size(); ++matched) {
-        if (!cached) cache.set_length(0);
-        const std::vector<float> hidden = c.model.forward(cached ? pending : sequence, cache);
-        const std::vector<float> logits = c.model.logits({hidden.end() - H, hidden.end()});
+        if (!cached) c.backend.truncate(0);
+        const std::vector<float> logits = c.backend.forward(cached ? pending : sequence, 1);
         const int32_t token = top2(logits.data(), V).first;
         if (!same_token(c, "first divergence at token", matched, token, expected[matched])) break;
         pending = {expected[matched].first};  // equal to ours, except after a near-tie
@@ -231,28 +231,34 @@ const std::map<std::string, std::function<void(Context&)>> kStages = {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 5 || !kStages.count(argv[1])) {
+    if (argc < 6 || !kStages.count(argv[2])) {
         std::fprintf(stderr,
-                     "usage: %s <stage> <model-dir> <reference-dir> <prompt>...\nstages:", argv[0]);
+                     "usage: %s <backend> <stage> <model-dir> <reference-dir> <prompt>...\nstages:",
+                     argv[0]);
         for (const auto& [name, stage] : kStages) std::fprintf(stderr, " %s", name.c_str());
         std::fprintf(stderr, "\n");
         return 2;
     }
-    const std::string stage = argv[1], model_dir = argv[2], reference_dir = argv[3];
+    const std::string kind = argv[1], stage = argv[2], model_dir = argv[3], reference_dir = argv[4];
     if (!std::filesystem::exists(model_dir + "/model.safetensors") ||
         !std::filesystem::exists(reference_dir + "/manifest.json")) {
         std::fprintf(stderr, "skipped: model or reference dump not found\n");
         return 4;
     }
     try {
-        const Model model(model_dir);
+        tinyinfer::BackendOptions options;
+        options.kind = kind;
+        options.context = 1024;
+        const auto backend = tinyinfer::make_backend(model_dir, options);
+        const Model model(std::make_shared<const tinyinfer::ModelFile>(model_dir),
+                          {kind == "reference", 0});
         bool ok = true;
         std::printf("prompt,tensor,max_relative_error,max_cosine_distance,max_abs_error\n");
-        for (int i = 4; i < argc; ++i) {
-            Context c{model, argv[i], reference_dir + "/" + argv[i] + "/"};
+        for (int i = 5; i < argc; ++i) {
+            Context c{*backend, model, argv[i], reference_dir + "/" + argv[i] + "/"};
             kStages.at(stage)(c);
             ok &= c.ok;
-            std::fprintf(stderr, "%s %s: %s", stage.c_str(), c.prompt.c_str(),
+            std::fprintf(stderr, "%s %s %s: %s", kind.c_str(), stage.c_str(), c.prompt.c_str(),
                          c.ok ? "PASS" : "FAIL");
             if (c.compared)
                 std::fprintf(stderr, " (%d tensors, worst relative %.1e, worst 1-cosine %.1e)",

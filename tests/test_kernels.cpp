@@ -44,17 +44,13 @@ TEST_CASE("kernels: dot matches a double-precision sum at every length") {
     std::normal_distribution<float> normal;
     for (int64_t n = 0; n <= 67; ++n) {  // covers empty, tail-only, exact and mixed lane counts
         std::vector<float> a(n), b(n);
-        std::vector<uint16_t> a16(n);
-        double expected = 0, expected16 = 0;
+        double expected = 0;
         for (int64_t i = 0; i < n; ++i) {
             a[i] = normal(rng);
             b[i] = normal(rng);
-            a16[i] = to_bf16(a[i]);
             expected += static_cast<double>(a[i]) * b[i];
-            expected16 += static_cast<double>(cpu::to_float(a16[i])) * b[i];
         }
         CHECK_THAT(cpu::dot(a.data(), b.data(), n), WithinAbs(expected, 1e-5));
-        CHECK_THAT(cpu::dot(a16.data(), b.data(), n), WithinAbs(expected16, 1e-5));
     }
 }
 

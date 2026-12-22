@@ -1,6 +1,7 @@
 #include "model/config.h"
 
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -28,10 +29,13 @@ T get(const json& j, const std::string& path, const char* key) {
 ModelConfig load_config(const std::string& path) {
     std::ifstream file(path);
     require(file.is_open(), path, "cannot open file");
+    return parse_config({std::istreambuf_iterator<char>(file), {}}, path);
+}
 
+ModelConfig parse_config(const std::string& text, const std::string& path) {
     json j;
     try {
-        j = json::parse(file);
+        j = json::parse(text);
     } catch (const json::exception& e) {
         throw std::runtime_error(path + ": invalid JSON: " + e.what());
     }

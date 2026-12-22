@@ -20,7 +20,7 @@ struct LayerWeights {
     TensorView down_proj;           // [hidden, intermediate]
 };
 
-// Named views into a SafeTensors file, which must outlive this struct.
+// Named views into the memory of a model file, which must outlive this struct.
 struct ModelWeights {
     TensorView embed_tokens;  // [vocab, hidden]
     std::vector<LayerWeights> layers;
@@ -28,10 +28,10 @@ struct ModelWeights {
     TensorView lm_head;     // [vocab, hidden]; same memory as embed_tokens when tied
 };
 
-// Checks every tensor's shape against the config, and that the file holds no tensor we do not use.
-ModelWeights bind_weights(const ModelConfig& config, const SafeTensors& file);
+// Checks every tensor's shape against the config, and that there is no tensor we do not use.
+ModelWeights bind_weights(const ModelConfig& config, const TensorMap& tensors);
 
-// Parameters stored in the file. A tied output head is therefore counted once.
-int64_t count_parameters(const SafeTensors& file);
+// Parameters stored. A tied output head is therefore counted once.
+int64_t count_parameters(const TensorMap& tensors);
 
 }  // namespace tinyinfer

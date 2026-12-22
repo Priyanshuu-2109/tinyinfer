@@ -13,7 +13,7 @@ bool have_model() { return std::filesystem::exists(kModelDir + "/model.safetenso
 // Exact, not approximate: the greedy replay in compare_reference.cpp relies on it.
 TEST_CASE("forward: later tokens never change earlier positions") {
     if (!have_model()) SKIP("model not downloaded");
-    const Model model(kModelDir);
+    const Model model(std::make_shared<const ModelFile>(kModelDir));
     KVCache a(model.config(), 2), b(model.config(), 4);
     const auto prefix = model.forward({9707, 11}, a);
     const auto full = model.forward({9707, 11, 1879, 0}, b);
@@ -22,7 +22,7 @@ TEST_CASE("forward: later tokens never change earlier positions") {
 
 TEST_CASE("forward: prefill, chunked prefill and decode agree exactly") {
     if (!have_model()) SKIP("model not downloaded");
-    const Model model(kModelDir);
+    const Model model(std::make_shared<const ModelFile>(kModelDir));
     const int64_t H = model.config().hidden_size;
     KVCache once(model.config(), 5), steps(model.config(), 8);
     const auto expected = model.forward({9707, 11, 1879, 0, 358}, once);
@@ -45,7 +45,7 @@ TEST_CASE("forward: prefill, chunked prefill and decode agree exactly") {
 
 TEST_CASE("forward: rejects bad input") {
     if (!have_model()) SKIP("model not downloaded");
-    const Model model(kModelDir);
+    const Model model(std::make_shared<const ModelFile>(kModelDir));
     KVCache cache(model.config(), 2);
     CHECK_THROWS(model.forward({}, cache));
     CHECK_THROWS(model.forward({-1}, cache));

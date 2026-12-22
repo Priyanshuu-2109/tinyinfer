@@ -14,10 +14,12 @@ std::string shape_string(const std::vector<int64_t>& shape) {
 
 }  // namespace
 
-ModelWeights bind_weights(const ModelConfig& c, const SafeTensors& file) {
+ModelWeights bind_weights(const ModelConfig& c, const TensorMap& tensors) {
     std::set<std::string> used;
     const auto bind = [&](const std::string& name, const std::vector<int64_t>& expected) {
-        const TensorView& t = file.get(name);
+        const auto it = tensors.find(name);
+        if (it == tensors.end()) throw std::runtime_error("missing tensor \"" + name + "\"");
+        const TensorView& t = it->second;
         if (t.shape != expected)
             throw std::runtime_error("tensor \"" + name + "\" has shape " + shape_string(t.shape) +
                                      ", config.json implies " + shape_string(expected));
@@ -52,14 +54,14 @@ ModelWeights bind_weights(const ModelConfig& c, const SafeTensors& file) {
                                       : bind("lm_head.weight", {c.vocab_size, c.hidden_size});
 
     // An unused tensor means the model has a component we would silently skip.
-    for (const auto& [name, tensor] : file.tensors())
+    for (const auto& [name, tensor] : tensors)
         if (!used.count(name)) throw std::runtime_error("unexpected tensor \"" + name + "\"");
     return w;
 }
 
-int64_t count_parameters(const SafeTensors& file) {
+int64_t count_parameters(const TensorMap& tensors) {
     int64_t total = 0;
-    for (const auto& [name, tensor] : file.tensors()) total += tensor.numel();
+    for (const auto& [name, tensor] : tensors) total += tensor.numel();
     return total;
 }
 

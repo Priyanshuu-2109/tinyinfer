@@ -6,3 +6,6 @@ __pycache__/
 .DS_Store
 .cache/
 compile_commands.json
+third_party/
+data/
+*.tinf

@@ -37,7 +37,7 @@ TEST_CASE("safetensors: reads names, shapes and bytes") {
     const SafeTensors st(f.path());
     REQUIRE(st.tensors().size() == 2);
 
-    const auto& a = st.get("a");
+    const auto& a = st.tensors().at("a");
     CHECK(a.dtype == DType::F32);
     CHECK(a.shape == std::vector<int64_t>{1, 2});
     CHECK(a.numel() == 2);
@@ -45,13 +45,11 @@ TEST_CASE("safetensors: reads names, shapes and bytes") {
     CHECK(av[0] == 1.5f);
     CHECK(av[1] == -2.0f);
 
-    const auto& b = st.get("b");
+    const auto& b = st.tensors().at("b");
     CHECK(b.dtype == DType::BF16);
     const auto* bv = reinterpret_cast<const uint16_t*>(b.data);
     CHECK(bv[0] == 0x3f80);  // 1.0 in BF16
     CHECK(bv[1] == 0xc000);  // -2.0 in BF16
-
-    CHECK_THROWS_WITH(st.get("missing"), ContainsSubstring("missing"));
 }
 
 TEST_CASE("safetensors: rejects malformed files") {

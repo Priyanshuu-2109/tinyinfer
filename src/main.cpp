@@ -8,10 +8,10 @@
 #include <stdexcept>
 #include <string>
 
-#include "model/config.h"
-#include "model/safetensors.h"
-#include "model/weights.h"
-#include "runtime/forward.h"
+#include "bench.h"
+#include "evaluate.h"
+#include "model/model_file.h"
+#include "runtime/backend.h"
 #include "sampling/sampler.h"
 #include "tokenizer/tokenizer.h"
 #include "tokenizer/unicode.h"
@@ -20,23 +20,33 @@ namespace {
 
 using namespace tinyinfer;
 
+constexpr const char* kDefaultModel = "models/Qwen2.5-0.5B-Instruct";
+
 constexpr const char* kUsage = R"(usage: tinyinfer <command> [options]
 
 commands:
   info       print a summary of the model
   generate   continue --prompt
   chat       interactive conversation
+  quantize   convert a model: --format or --precision, and --output FILE.tinf
+  bench      time prefill and decode, print JSON
+  perplexity score a text file (--text), print JSON
+  choice     answer multiple-choice questions (--questions), print JSON
 
 options:
-  --model DIR         model directory (default models/Qwen2.5-0.5B-Instruct)
+  --model PATH        model directory or .tinf file (default models/Qwen2.5-0.5B-Instruct)
+  --precision P       quantize while loading: bf16, q8, q4, q4a, or a JSON precision map
   --prompt TEXT       text to continue (generate)
   --system TEXT       system message (chat)
   --max-tokens N      most tokens to generate per reply (default 256)
   --context N         KV cache size in tokens (default 4096)
+  --backend KIND      cpu (default) or reference
+  --threads N         CPU threads (default: all cores but two)
   --temperature X     0 is greedy (default: 0 for generate, 0.7 for chat)
   --top-k N           0 is off (default: 0 for generate, 20 for chat)
   --top-p X           1 is off (default: 1 for generate, 0.8 for chat)
   --seed N            random seed (default 0)
+  --prompt-tokens N, --generate N, --warmup N, --runs N    (bench: 512, 128, 3, 10)
 )";
 
 // Options given as "--name value".
@@ -87,19 +97,18 @@ class Options {
 };
 
 int info(Options& options) {
-    const std::string dir = options.text("model", "models/Qwen2.5-0.5B-Instruct");
+    const std::string path = options.text("model", kDefaultModel);
     options.reject_unknown();
-    const ModelConfig c = load_config(dir + "/config.json");
-    const SafeTensors file(dir + "/model.safetensors");
-    const ModelWeights w = bind_weights(c, file);
-
-    size_t weight_bytes = 0;
-    for (const auto& [name, tensor] : file.tensors()) weight_bytes += tensor.nbytes;
+    const ModelFile file(path);
+    const ModelConfig& c = file.config();
+    std::map<std::string, int64_t> formats;
+    for (const auto& [name, tensor] : file.tensors())
+        formats[dtype_name(tensor.dtype)] += tensor.numel();
 
     const auto row = [](const char* label, int64_t value) {
         std::printf("  %-18s %lld\n", label, static_cast<long long>(value));
     };
-    std::printf("%s (%s)\n", dir.c_str(), c.model_type.c_str());
+    std::printf("%s (%s)\n", path.c_str(), c.model_type.c_str());
     row("layers", c.num_layers);
     row("hidden size", c.hidden_size);
     row("MLP size", c.intermediate_size);
@@ -113,9 +122,24 @@ int info(Options& options) {
     std::printf("  %-18s %s\n", "output head",
                 c.tie_word_embeddings ? "tied to embeddings" : "separate");
     row("tensors", static_cast<int64_t>(file.tensors().size()));
-    row("parameters", count_parameters(file));
-    std::printf("  %-18s %.1f MB (embeddings stored as %s)\n", "weights", weight_bytes / 1e6,
-                dtype_name(w.embed_tokens.dtype));
+    row("parameters", count_parameters(file.tensors()));
+    std::printf("  %-18s %.1f MB\n", "weights", file.weight_bytes() / 1e6);
+    for (const auto& [format, parameters] : formats) row(("  as " + format).c_str(), parameters);
+    return 0;
+}
+
+int quantize(Options& options) {
+    const std::string path = options.text("model", kDefaultModel);
+    const std::string output = options.text("output", "");
+    const std::string precision = options.text("precision", options.text("format", ""));
+    options.reject_unknown();
+    if (precision.empty() || output.empty())
+        throw std::invalid_argument("quantize needs --format (or --precision) and --output");
+    if (output.size() < 5 || output.substr(output.size() - 5) != ".tinf")
+        throw std::invalid_argument("--output must end in .tinf");
+    const ModelFile file(path, quant::PrecisionMap::parse(precision));
+    file.save(output);
+    std::printf("%s: %.1f MB of weights\n", output.c_str(), file.weight_bytes() / 1e6);
     return 0;
 }
 
@@ -126,10 +150,9 @@ double seconds_since(std::chrono::steady_clock::time_point start) {
 // A model with its cache, tokenizer and sampler: everything needed to produce text.
 class Session {
   public:
-    Session(const std::string& dir, int64_t context, const SamplingOptions& sampling)
-        : tokenizer(dir + "/tokenizer.json"),
-          model_(dir),
-          cache_(model_.config(), std::min(context, model_.config().max_position_embeddings)),
+    Session(const std::string& dir, const BackendOptions& backend, const SamplingOptions& sampling)
+        : tokenizer(ModelFile::tokenizer_path(dir)),
+          backend_(make_backend(dir, backend)),
           sampler_(sampling),
           stop_{tokenizer.special("<|im_end|>"), tokenizer.special("<|endoftext|>")} {}
 
@@ -141,7 +164,7 @@ class Session {
             std::mismatch(cached_.begin(), cached_.begin() + limit, sequence.begin()).first -
             cached_.begin();
         cached_.resize(shared);
-        cache_.set_length(static_cast<int64_t>(shared));
+        backend_->truncate(static_cast<int64_t>(shared));
 
         std::vector<int32_t> pending(sequence.begin() + shared, sequence.end());
         std::string text;
@@ -150,15 +173,13 @@ class Session {
         double prefill = 0, decode = 0;
         const size_t prompt_tokens = pending.size();
         while (generated < max_tokens) {
-            if (cache_.length() + static_cast<int64_t>(pending.size()) > cache_.capacity()) {
+            if (backend_->length() + static_cast<int64_t>(pending.size()) > backend_->capacity()) {
                 std::fprintf(stderr, "\n[context is full: %lld tokens]",
-                             static_cast<long long>(cache_.capacity()));
+                             static_cast<long long>(backend_->capacity()));
                 break;
             }
             const auto start = std::chrono::steady_clock::now();
-            const std::vector<float> hidden = model_.forward(pending, cache_);
-            const std::vector<float> logits =
-                model_.logits({hidden.end() - model_.config().hidden_size, hidden.end()});
+            const std::vector<float> logits = backend_->forward(pending, 1);
             (generated ? decode : prefill) += seconds_since(start);
             cached_.insert(cached_.end(), pending.begin(), pending.end());
 
@@ -185,22 +206,30 @@ class Session {
     const Tokenizer tokenizer;
 
   private:
-    Model model_;
-    KVCache cache_;
-    std::vector<int32_t> cached_;  // the tokens whose keys and values are in cache_
+    std::unique_ptr<Backend> backend_;
+    std::vector<int32_t> cached_;  // the tokens whose keys and values are in the KV cache
     Sampler sampler_;
     int32_t stop_[2];
 };
 
+BackendOptions backend_options(Options& options) {
+    BackendOptions b;
+    b.kind = options.text("backend", b.kind);
+    b.precision = options.text("precision", b.precision);
+    b.context = options.count("context", b.context);
+    b.threads = static_cast<int>(options.count("threads", b.threads));
+    return b;
+}
+
 Session make_session(Options& options, SamplingOptions defaults) {
-    const std::string dir = options.text("model", "models/Qwen2.5-0.5B-Instruct");
-    const int64_t context = options.count("context", 4096);
+    const std::string dir = options.text("model", kDefaultModel);
+    const BackendOptions backend = backend_options(options);
     defaults.temperature = static_cast<float>(options.number("temperature", defaults.temperature));
     defaults.top_k = static_cast<int>(options.count("top-k", defaults.top_k));
     defaults.top_p = static_cast<float>(options.number("top-p", defaults.top_p));
     defaults.seed = static_cast<uint64_t>(options.count("seed", 0));
     options.reject_unknown();
-    return Session(dir, context, defaults);
+    return Session(dir, backend, defaults);
 }
 
 int generate(Options& options) {
@@ -210,6 +239,44 @@ int generate(Options& options) {
     Session session = make_session(options, {});
     std::fputs(prompt.c_str(), stdout);
     session.reply(session.tokenizer.encode(prompt), max_tokens);
+    return 0;
+}
+
+int bench(Options& options) {
+    const std::string dir = options.text("model", kDefaultModel);
+    BenchOptions b;
+    b.prompt_tokens = options.count("prompt-tokens", b.prompt_tokens);
+    b.generate = options.count("generate", b.generate);
+    b.warmup = options.count("warmup", b.warmup);
+    b.runs = options.count("runs", b.runs);
+    BackendOptions backend = backend_options(options);
+    options.reject_unknown();
+    backend.context = b.prompt_tokens + b.generate;
+    run_bench(dir, backend, b);
+    return 0;
+}
+
+int perplexity(Options& options) {
+    const std::string model = options.text("model", kDefaultModel);
+    const std::string text = options.text("text", "");
+    PerplexityOptions p;
+    p.window = options.count("window", p.window);
+    p.first_window = options.count("first-window", p.first_window);
+    p.max_windows = options.count("max-windows", p.max_windows);
+    BackendOptions backend = backend_options(options);
+    options.reject_unknown();
+    if (text.empty()) throw std::invalid_argument("perplexity needs --text");
+    run_perplexity(model, backend, text, p);
+    return 0;
+}
+
+int choice(Options& options) {
+    const std::string model = options.text("model", kDefaultModel);
+    const std::string questions = options.text("questions", "");
+    BackendOptions backend = backend_options(options);
+    options.reject_unknown();
+    if (questions.empty()) throw std::invalid_argument("choice needs --questions");
+    run_choice(model, backend, questions);
     return 0;
 }
 
@@ -236,7 +303,8 @@ int chat(Options& options) {
 
 int main(int argc, char** argv) {
     const std::map<std::string, std::function<int(Options&)>> commands = {
-        {"info", info}, {"generate", generate}, {"chat", chat}};
+        {"info", info},         {"generate", generate},     {"chat", chat},    {"bench", bench},
+        {"quantize", quantize}, {"perplexity", perplexity}, {"choice", choice}};
     const auto command = commands.find(argc > 1 ? argv[1] : "");
     if (command == commands.end()) {
         std::fputs(kUsage, stderr);

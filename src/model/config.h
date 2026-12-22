@@ -26,5 +26,7 @@ struct ModelConfig {
 // Throws std::runtime_error if the file is unreadable, incomplete, inconsistent, or describes a
 // model this engine does not implement.
 ModelConfig load_config(const std::string& path);
+// The same, from the JSON text itself. `source` names it in error messages.
+ModelConfig parse_config(const std::string& text, const std::string& source);
 
 }  // namespace tinyinfer

@@ -54,7 +54,17 @@ TensorView parse_entry(const json& entry, const std::byte* data, size_t data_siz
 
 }  // namespace
 
-size_t dtype_size(DType t) { return t == DType::F32 ? 4 : 2; }
+size_t dtype_size(DType t) {
+    switch (t) {
+        case DType::F32:
+            return 4;
+        case DType::F16:
+        case DType::BF16:
+            return 2;
+        default:
+            throw std::logic_error("dtype_size: quantized types have no element size");
+    }
+}
 
 const char* dtype_name(DType t) {
     switch (t) {
@@ -64,6 +74,12 @@ const char* dtype_name(DType t) {
             return "F16";
         case DType::BF16:
             return "BF16";
+        case DType::Q8:
+            return "Q8";
+        case DType::Q4:
+            return "Q4";
+        case DType::Q4A:
+            return "Q4A";
     }
     return "?";
 }
@@ -102,9 +118,13 @@ MappedFile::~MappedFile() {
 MappedFile::MappedFile(MappedFile&& other) noexcept
     : data_(std::exchange(other.data_, nullptr)), size_(std::exchange(other.size_, 0)) {}
 
-int64_t TensorView::numel() const { return static_cast<int64_t>(nbytes / dtype_size(dtype)); }
+int64_t TensorView::numel() const {
+    int64_t n = 1;
+    for (const int64_t d : shape) n *= d;
+    return n;
+}
 
-SafeTensors::SafeTensors(const std::string& path) : path_(path), file_(path) {
+SafeTensors::SafeTensors(const std::string& path) : file_(path) {
     constexpr size_t kPrefix = sizeof(uint64_t);
     if (file_.size() < kPrefix) throw std::runtime_error(path + ": too small to be safetensors");
 
@@ -132,12 +152,6 @@ SafeTensors::SafeTensors(const std::string& path) : path_(path), file_(path) {
             throw std::runtime_error(path + ": tensor \"" + name + "\": " + e.what());
         }
     }
-}
-
-const TensorView& SafeTensors::get(const std::string& name) const {
-    const auto it = tensors_.find(name);
-    if (it == tensors_.end()) throw std::runtime_error(path_ + ": no tensor \"" + name + "\"");
-    return it->second;
 }
 
 }  // namespace tinyinfer

@@ -20,17 +20,17 @@ TEST_CASE("real model: weights match config and HuggingFace parameter count") {
     if (!std::filesystem::exists(kModelDir + "/model.safetensors")) SKIP("model not downloaded");
     const ModelConfig config = load_config(kModelDir + "/config.json");
     const SafeTensors file(kModelDir + "/model.safetensors");
-    const ModelWeights w = bind_weights(config, file);
+    const ModelWeights w = bind_weights(config, file.tensors());
     CHECK(static_cast<int64_t>(w.layers.size()) == config.num_layers);
     if (config.tie_word_embeddings) CHECK(w.lm_head.data == w.embed_tokens.data);
 
     // A config that disagrees with the file must be caught, not silently misread.
     ModelConfig wrong = config;
     wrong.num_kv_heads = config.num_heads;
-    CHECK_THROWS(bind_weights(wrong, file));
+    CHECK_THROWS(bind_weights(wrong, file.tensors()));
 
     if (!std::filesystem::exists(kManifest)) SKIP("reference dump not generated");
     std::ifstream in(kManifest);
     const auto manifest = nlohmann::json::parse(in);
-    CHECK(count_parameters(file) == manifest.at("parameter_count").get<int64_t>());
+    CHECK(count_parameters(file.tensors()) == manifest.at("parameter_count").get<int64_t>());
 }

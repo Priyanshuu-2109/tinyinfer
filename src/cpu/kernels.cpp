@@ -4,11 +4,10 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "quant/quantize.h"
+
 namespace tinyinfer::cpu {
 namespace {
-
-float to_float(float f) { return f; }
-using cpu::to_float;
 
 const uint16_t* bf16_data(const TensorView& t) {
     if (t.dtype != DType::BF16)
@@ -17,27 +16,23 @@ const uint16_t* bf16_data(const TensorView& t) {
     return reinterpret_cast<const uint16_t*>(t.data);
 }
 
+}  // namespace
+
 // Sums into 16 independent lanes. Float addition is not associative, so the compiler may not split
 // a single running sum by itself; writing the lanes out makes the order explicit, which lets it use
 // SIMD and also keeps rounding error lower than one long sum.
-template <typename T>
-float dot_lanes(const T* a, const float* b, int64_t n) {
+float dot(const float* a, const float* b, int64_t n) {
     constexpr int64_t kLanes = 16;
     float lanes[kLanes] = {};
     int64_t i = 0;
     for (; i + kLanes <= n; i += kLanes)
-        for (int64_t k = 0; k < kLanes; ++k) lanes[k] += to_float(a[i + k]) * b[i + k];
+        for (int64_t k = 0; k < kLanes; ++k) lanes[k] += a[i + k] * b[i + k];
 
     float sum = 0.0f;
-    for (; i < n; ++i) sum += to_float(a[i]) * b[i];
+    for (; i < n; ++i) sum += a[i] * b[i];
     for (const float lane : lanes) sum += lane;
     return sum;
 }
-
-}  // namespace
-
-float dot(const float* a, const float* b, int64_t n) { return dot_lanes(a, b, n); }
-float dot(const uint16_t* bf16, const float* b, int64_t n) { return dot_lanes(bf16, b, n); }
 
 void rms_norm(const TensorView& w, float eps, const float* x, float* y) {
     const uint16_t* data = bf16_data(w);
@@ -47,12 +42,14 @@ void rms_norm(const TensorView& w, float eps, const float* x, float* y) {
 }
 
 void linear(const TensorView& w, const float* x, int64_t T, float* y) {
-    const uint16_t* data = bf16_data(w);
     const int64_t out = w.shape.at(0), in = w.shape.at(1);
     // Rows outside, positions inside: each weight row is fetched from memory once and then reused
     // from cache for all T positions.
-    for (int64_t i = 0; i < out; ++i)
-        for (int64_t t = 0; t < T; ++t) y[t * out + i] = dot(data + i * in, x + t * in, in);
+    std::vector<float> row(in);
+    for (int64_t i = 0; i < out; ++i) {
+        quant::unpack_row(w, i, row.data());
+        for (int64_t t = 0; t < T; ++t) y[t * out + i] = dot(row.data(), x + t * in, in);
+    }
 }
 
 void add_bias(const TensorView& b, int64_t T, float* y) {

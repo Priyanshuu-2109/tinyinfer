@@ -19,12 +19,12 @@ inline float to_float(uint16_t bf16) {
 }
 
 float dot(const float* a, const float* b, int64_t n);
-float dot(const uint16_t* bf16, const float* b, int64_t n);
 
 // y = w * x / sqrt(mean(x^2) + eps). x and y may be the same.
 void rms_norm(const TensorView& w, float eps, const float* x, float* y);
 
-// Y = X W^T for T positions: x is [T, in], y is [T, out], W is [out, in] BF16. No overlap allowed.
+// Y = X W^T for T positions: x is [T, in], y is [T, out], W is [out, in] of any
+// weight format. No overlap allowed.
 void linear(const TensorView& w, const float* x, int64_t T, float* y);
 // Adds b, [n] BF16, to each of T rows of y.
 void add_bias(const TensorView& b, int64_t T, float* y);

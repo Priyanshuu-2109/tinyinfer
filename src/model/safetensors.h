@@ -8,9 +8,10 @@
 
 namespace tinyinfer {
 
-enum class DType { F32, F16, BF16 };
+// F32, F16 and BF16 are plain arrays. The Q types are blockwise quantized, see quant/quantize.h.
+enum class DType { F32, F16, BF16, Q8, Q4, Q4A };
 
-size_t dtype_size(DType t);
+size_t dtype_size(DType t);  // bytes per element; plain types only
 const char* dtype_name(DType t);
 
 // Read-only memory mapping of a whole file. Owns the mapping; move-only.
@@ -41,6 +42,8 @@ struct TensorView {
     int64_t numel() const;
 };
 
+using TensorMap = std::map<std::string, TensorView>;
+
 // A safetensors file:
 //   [8 bytes: little-endian u64 N] [N bytes: JSON header] [raw tensor bytes]
 // The header maps each name to {dtype, shape, data_offsets: [begin, end)}, with offsets relative to
@@ -50,13 +53,12 @@ class SafeTensors {
   public:
     explicit SafeTensors(const std::string& path);
 
-    const TensorView& get(const std::string& name) const;  // throws if absent
-    const std::map<std::string, TensorView>& tensors() const { return tensors_; }
+    const TensorMap& tensors() const { return tensors_; }
+    const MappedFile& file() const { return file_; }
 
   private:
-    std::string path_;
     MappedFile file_;
-    std::map<std::string, TensorView> tensors_;
+    TensorMap tensors_;
 };
 
 }  // namespace tinyinfer

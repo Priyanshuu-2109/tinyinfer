@@ -9,6 +9,8 @@ dependencies = [
     "safetensors",
     "numpy",
     "huggingface-hub",
+    "pyarrow>=27.0.0",
+    "matplotlib>=3.11.2",
 ]
 
 [dependency-groups]

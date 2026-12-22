@@ -27,10 +27,15 @@ FetchContent_Declare(Catch2
 FetchContent_MakeAvailable(json Catch2)
 
 add_library(tinyinfer_core
+  src/cpu/fast.cpp
   src/cpu/kernels.cpp
+  src/cpu/thread_pool.cpp
   src/model/config.cpp
+  src/model/model_file.cpp
   src/model/safetensors.cpp
   src/model/weights.cpp
+  src/quant/quantize.cpp
+  src/runtime/backend.cpp
   src/runtime/forward.cpp
   src/sampling/sampler.cpp
   src/tokenizer/tokenizer.cpp
@@ -39,19 +44,21 @@ target_include_directories(tinyinfer_core PUBLIC src)
 target_link_libraries(tinyinfer_core PRIVATE nlohmann_json::nlohmann_json)
 target_compile_options(tinyinfer_core PRIVATE -Wall -Wextra)
 
-add_executable(tinyinfer src/main.cpp)
-target_link_libraries(tinyinfer PRIVATE tinyinfer_core)
+add_executable(tinyinfer src/main.cpp src/bench.cpp src/evaluate.cpp)
+target_link_libraries(tinyinfer PRIVATE tinyinfer_core nlohmann_json::nlohmann_json)
 target_compile_options(tinyinfer PRIVATE -Wall -Wextra)
 
 enable_testing()
 add_executable(tinyinfer_tests
   tests/test_config.cpp
+  tests/test_fast.cpp
   tests/test_forward.cpp
   tests/test_kernels.cpp
   tests/test_safetensors.cpp
   tests/test_sampler.cpp
   tests/test_tokenizer.cpp
-  tests/test_model_files.cpp)
+  tests/test_model_files.cpp
+  tests/test_quantize.cpp)
 target_link_libraries(tinyinfer_tests PRIVATE
   tinyinfer_core nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
 target_compile_options(tinyinfer_tests PRIVATE -Wall -Wextra)
@@ -66,17 +73,19 @@ target_compile_options(compare_reference PRIVATE -Wall -Wextra)
 set(REFERENCE_PROMPTS chat code multilingual short)
 set(REFERENCE_DIRS ${CMAKE_SOURCE_DIR}/models/Qwen2.5-0.5B-Instruct
                    ${CMAKE_SOURCE_DIR}/tools/reference/out)
-foreach(stage embed_norm attention mlp stack greedy_replay generate)
-  add_test(NAME "reference: ${stage}"
-    COMMAND compare_reference ${stage} ${REFERENCE_DIRS} ${REFERENCE_PROMPTS})
-  set_tests_properties("reference: ${stage}" PROPERTIES SKIP_RETURN_CODE 4)
+foreach(backend reference cpu)
+  foreach(stage embed_norm attention mlp stack greedy_replay generate)
+    add_test(NAME "${backend}: ${stage}"
+      COMMAND compare_reference ${backend} ${stage} ${REFERENCE_DIRS} ${REFERENCE_PROMPTS})
+    set_tests_properties("${backend}: ${stage}" PROPERTIES SKIP_RETURN_CODE 4)
+  endforeach()
 endforeach()
 
-# Generation that recomputes everything at every step, to check the KV cache against. One test per prompt, so that `ctest -j` runs them side by side.
-# Skip them with `ctest -LE slow`.
+# Generation that recomputes everything at every step, to check the KV cache against. One test per
+# prompt, so that `ctest -j` runs them side by side. Skip them with `ctest -LE slow`.
 foreach(prompt ${REFERENCE_PROMPTS})
   add_test(NAME "reference: generate_uncached ${prompt}"
-    COMMAND compare_reference generate_uncached ${REFERENCE_DIRS} ${prompt})
+    COMMAND compare_reference reference generate_uncached ${REFERENCE_DIRS} ${prompt})
   set_tests_properties("reference: generate_uncached ${prompt}" PROPERTIES
     SKIP_RETURN_CODE 4 LABELS slow)
 endforeach()
