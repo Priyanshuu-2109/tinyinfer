@@ -1020,8 +1020,10 @@ source = { virtual = "." }
 dependencies = [
     { name = "gguf" },
     { name = "huggingface-hub" },
+    { name = "markdown-it-py" },
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "pillow" },
     { name = "pyarrow" },
     { name = "safetensors" },
     { name = "sentencepiece" },
@@ -1040,8 +1042,10 @@ dev = [
 requires-dist = [
     { name = "gguf", specifier = ">=0.19.0" },
     { name = "huggingface-hub" },
+    { name = "markdown-it-py", specifier = ">=4.4.0" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy" },
+    { name = "pillow", specifier = ">=12" },
     { name = "pyarrow", specifier = ">=27.0.0" },
     { name = "safetensors" },
     { name = "sentencepiece", specifier = ">=0.2.3" },
