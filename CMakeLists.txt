@@ -1,0 +1,51 @@
+cmake_minimum_required(VERSION 3.24)
+project(tinyinfer LANGUAGES CXX)
+
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Release or Debug" FORCE)
+endif()
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(TINYINFER_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+if(TINYINFER_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=undefined)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
+include(FetchContent)
+FetchContent_Declare(json
+  URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+  URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+  SYSTEM)
+FetchContent_Declare(Catch2
+  URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz
+  URL_HASH SHA256=d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d
+  SYSTEM)
+FetchContent_MakeAvailable(json Catch2)
+
+add_library(tinyinfer_core
+  src/model/config.cpp
+  src/model/safetensors.cpp
+  src/model/weights.cpp)
+target_include_directories(tinyinfer_core PUBLIC src)
+target_link_libraries(tinyinfer_core PRIVATE nlohmann_json::nlohmann_json)
+target_compile_options(tinyinfer_core PRIVATE -Wall -Wextra)
+
+add_executable(tinyinfer src/main.cpp)
+target_link_libraries(tinyinfer PRIVATE tinyinfer_core)
+target_compile_options(tinyinfer PRIVATE -Wall -Wextra)
+
+enable_testing()
+add_executable(tinyinfer_tests
+  tests/test_config.cpp
+  tests/test_safetensors.cpp
+  tests/test_model_files.cpp)
+target_link_libraries(tinyinfer_tests PRIVATE
+  tinyinfer_core nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
+target_compile_options(tinyinfer_tests PRIVATE -Wall -Wextra)
+target_compile_definitions(tinyinfer_tests PRIVATE TINYINFER_ROOT="${CMAKE_SOURCE_DIR}")
+include(Catch)
+catch_discover_tests(tinyinfer_tests PROPERTIES SKIP_RETURN_CODE 4)

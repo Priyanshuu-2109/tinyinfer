@@ -1,0 +1,6 @@
+{
+  "chat": "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\nExplain why the sky is blue in two sentences.<|im_end|>\n<|im_start|>assistant\n",
+  "code": "def fibonacci(n):\n    \"\"\"Return the n-th Fibonacci number.\"\"\"\n",
+  "multilingual": "The capital of France is Paris. 日本の首都は東京です。 La capitale de l'Italie est",
+  "short": "Hello"
+}

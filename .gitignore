@@ -1,0 +1,8 @@
+build*/
+models/
+tools/.venv/
+tools/reference/out/
+__pycache__/
+.DS_Store
+.cache/
+compile_commands.json
