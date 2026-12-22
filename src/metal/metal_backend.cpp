@@ -106,7 +106,8 @@ class MetalBackend : public Backend {
     bool profiling = false;
 
   private:
-    static constexpr int64_t kBatch = 512;  // most positions per command buffer
+    static constexpr int64_t kBatch = 512;     // most positions per command buffer
+    static constexpr int64_t kSimdWidth = 32;  // threads per SIMD group, on every Apple GPU
 
     void compile() {
         NS::Error* error = nullptr;
@@ -240,6 +241,17 @@ class MetalBackend : public Backend {
         encoder_->dispatchThreads(
             MTL::Size(width, height, 1),
             MTL::Size(std::min<int64_t>(width, static_cast<int64_t>(max)), 1, 1));
+        after_dispatch();
+    }
+
+    void dispatch_groups(int64_t width, int64_t height, int64_t threads_per_group) {
+        encoder_->dispatchThreadgroups(MTL::Size(width, height, 1),
+                                       MTL::Size(threads_per_group, 1, 1));
+        after_dispatch();
+    }
+
+    // While profiling, runs what was just encoded alone and records its GPU time.
+    void after_dispatch() {
         if (!profiling) return;
         finish();
         profile[current_] += commands_->GPUEndTime() - commands_->GPUStartTime();
@@ -321,7 +333,11 @@ class MetalBackend : public Backend {
         set(2, values);
         set(3, heads_);
         set_params(4, p);
-        dispatch(c_.num_heads, T);
+        // About 32 cached positions per thread, within the limits of one to eight SIMD groups.
+        const int64_t groups = std::clamp<int64_t>((length_ + T) / 128, 1, 8);
+        encoder_->setThreadgroupMemoryLength(groups * 16, 0);
+        encoder_->setThreadgroupMemoryLength(groups * c_.head_dim() * sizeof(float), 1);
+        dispatch_groups(c_.num_heads, T, groups * kSimdWidth);
         linear(l.o, heads_, out_, T);
         add_to_residual(T);
     }

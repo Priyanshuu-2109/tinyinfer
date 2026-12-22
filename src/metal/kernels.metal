@@ -186,27 +186,39 @@ kernel void store_kv(device const float* k [[buffer(0)]],
 
 // Attention of one query head at one position, in a single pass over the cache. The softmax is
 // computed as a running sum: it keeps the largest score so far and rescales when a larger one appears,
-// so no list of scores has to be stored, whatever the context length.
+// so no list of scores has to be stored, whatever the context length. (MLX's vector attention uses the
+// same trick.)
+//
+// One threadgroup per (head, position). Its threads take the cached positions in turn, and their
+// running sums are merged at the end, first within each SIMD group and then across them.
 kernel void attention(device const float* q [[buffer(0)]],
                       device const float* key_cache [[buffer(1)]],
                       device const float* value_cache [[buffer(2)]],
                       device float* out [[buffer(3)]],
                       constant AttentionParams& p [[buffer(4)]],
-                      uint2 id [[thread_position_in_grid]]) {
+                      threadgroup float* shared_total [[threadgroup(0)]],  // [simd groups, 2]
+                      threadgroup float4* shared_sum [[threadgroup(1)]],   // [simd groups, dim4]
+                      uint2 id [[threadgroup_position_in_grid]],
+                      uint thread_id [[thread_index_in_threadgroup]],
+                      uint2 group_size [[threads_per_threadgroup]],
+                      uint simd_id [[simdgroup_index_in_threadgroup]],
+                      uint simd_count [[simdgroups_per_threadgroup]],
+                      uint lane [[thread_index_in_simdgroup]]) {
     constexpr uint kMaxDim4 = 32;  // head_dim <= 128, checked by the host
+    const uint threads = group_size.x;
     const uint dim4 = p.dim / 4;
     const uint row = (id.y * p.heads + id.x) * p.dim;
     const uint cache_row = id.x / (p.heads / p.kv_heads) * p.capacity * p.dim;
     device const float4* query = (device const float4*)(q + row);
-    device const float4* key = (device const float4*)(key_cache + cache_row);
-    device const float4* value = (device const float4*)(value_cache + cache_row);
+    device const float4* key = (device const float4*)(key_cache + cache_row) + thread_id * dim4;
+    device const float4* value = (device const float4*)(value_cache + cache_row) + thread_id * dim4;
     const float scale = rsqrt(float(p.dim));
     const uint visible = p.start + id.y + 1;
 
     float4 sum[kMaxDim4];
     for (uint i = 0; i < dim4; ++i) sum[i] = 0;
     float largest = -MAXFLOAT, total = 0;
-    for (uint s = 0; s < visible; ++s, key += dim4, value += dim4) {
+    for (uint s = thread_id; s < visible; s += threads) {
         float score = 0;
         for (uint i = 0; i < dim4; ++i) score += dot(query[i], key[i]);
         score *= scale;
@@ -219,7 +231,35 @@ kernel void attention(device const float* q [[buffer(0)]],
         const float weight = exp(score - largest);
         total += weight;
         for (uint i = 0; i < dim4; ++i) sum[i] += weight * value[i];
+        key += threads * dim4;
+        value += threads * dim4;
     }
+
+    const float group_largest = simd_max(largest);
+    const float rescale = exp(largest - group_largest);  // 0 for threads that saw no position
+    total = simd_sum(total * rescale);
+    for (uint i = 0; i < dim4; ++i) sum[i] = simd_sum(sum[i] * rescale);
     device float4* result = (device float4*)(out + row);
-    for (uint i = 0; i < dim4; ++i) result[i] = sum[i] / total;
+    if (simd_count == 1) {
+        if (lane < dim4) result[lane] = sum[lane] / total;
+        return;
+    }
+
+    if (lane == 0) {
+        shared_total[2 * simd_id] = group_largest;
+        shared_total[2 * simd_id + 1] = total;
+    }
+    if (lane < dim4) shared_sum[simd_id * dim4 + lane] = sum[lane];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (thread_id >= dim4) return;
+    float overall = -MAXFLOAT;
+    for (uint g = 0; g < simd_count; ++g) overall = max(overall, shared_total[2 * g]);
+    float4 merged = 0;
+    float merged_total = 0;
+    for (uint g = 0; g < simd_count; ++g) {
+        const float f = exp(shared_total[2 * g] - overall);
+        merged += f * shared_sum[g * dim4 + thread_id];
+        merged_total += f * shared_total[2 * g + 1];
+    }
+    result[thread_id] = merged / merged_total;
 }
