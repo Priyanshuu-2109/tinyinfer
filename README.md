@@ -2,7 +2,8 @@
 
 A from-scratch LLM inference engine for Qwen2.5-0.5B-Instruct on Apple Silicon, in C++17 and Metal.
 
-**Status:** Phase 1 of 8. The engine can load and check the model, but cannot run it yet. See
+**Status:** Phase 2 of 8. The FP32 CPU forward pass matches HuggingFace; there is no tokenizer, KV cache
+or chat yet. See
 [docs/model.md](docs/model.md) for the architecture.
 
 ## Build and test
@@ -23,12 +24,13 @@ python tools/reference/dump.py
 
 cmake -S . -B build -G Ninja
 cmake --build build
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure -j 4             # everything
+ctest --test-dir build --output-on-failure -j 4 -LE slow    # without token-by-token generation
 
 ./build/tinyinfer info models/Qwen2.5-0.5B-Instruct
 ```
 
 Tests that need the weights or the reference dump are skipped when those files are missing. For a
-sanitizer build, add `-DCMAKE_BUILD_TYPE=Debug -DTINYINFER_SANITIZE=ON`.
+sanitizer build, add `-DCMAKE_BUILD_TYPE=RelWithDebInfo -DTINYINFER_SANITIZE=ON`.
 
 The model is distributed by Qwen under Apache-2.0 and is not included here.

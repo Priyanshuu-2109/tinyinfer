@@ -61,8 +61,17 @@ target_compile_options(compare_reference PRIVATE -Wall -Wextra)
 set(REFERENCE_PROMPTS chat code multilingual short)
 set(REFERENCE_DIRS ${CMAKE_SOURCE_DIR}/models/Qwen2.5-0.5B-Instruct
                    ${CMAKE_SOURCE_DIR}/tools/reference/out)
-foreach(stage embed_norm attention mlp stack)
+foreach(stage embed_norm attention mlp stack greedy_replay)
   add_test(NAME "reference: ${stage}"
     COMMAND compare_reference ${stage} ${REFERENCE_DIRS} ${REFERENCE_PROMPTS})
   set_tests_properties("reference: ${stage}" PROPERTIES SKIP_RETURN_CODE 4)
+endforeach()
+
+# Real token-by-token generation. One test per prompt, so that `ctest -j` runs them side by side.
+# Skip them with `ctest -LE slow`.
+foreach(prompt ${REFERENCE_PROMPTS})
+  add_test(NAME "reference: generate ${prompt}"
+    COMMAND compare_reference generate ${REFERENCE_DIRS} ${prompt})
+  set_tests_properties("reference: generate ${prompt}" PROPERTIES
+    SKIP_RETURN_CODE 4 LABELS slow)
 endforeach()

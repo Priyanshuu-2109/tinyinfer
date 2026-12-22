@@ -160,11 +160,54 @@ void stack(Context& c) {
                            top2(&reference[t * V], V));
 }
 
+// HuggingFace's greedy continuation, with the runner-up and top-2 margin at each step.
+std::vector<Top2> reference_greedy(const Context& c) {
+    const auto first = c.reference_tokens("greedy"), second = c.reference_tokens("greedy_second");
+    const auto margin = c.reference("greedy_margin");
+    std::vector<Top2> steps;
+    for (size_t i = 0; i < first.size(); ++i) steps.push_back({first[i], second[i], margin[i]});
+    return steps;
+}
+
+// Fast check of greedy generation: one pass over prompt + HuggingFace's continuation, requiring the
+// argmax at each position to be the next token. Position t depends only on tokens <= t (exactly,
+// see test_forward.cpp), so by induction this implies that token-by-token generation gives the same
+// text.
+void greedy_replay(Context& c) {
+    const int64_t H = c.model.config().hidden_size, V = c.model.config().vocab_size;
+    const std::vector<Top2> expected = reference_greedy(c);
+    std::vector<int32_t> sequence = c.reference_tokens("tokens");
+    const size_t first = sequence.size() - 1;  // this position predicts the first new token
+    for (size_t i = 0; i + 1 < expected.size(); ++i) sequence.push_back(expected[i].first);
+
+    const std::vector<float> hidden = c.model.forward(sequence);
+    const std::vector<float> logits = c.model.logits({hidden.begin() + first * H, hidden.end()});
+    for (size_t i = 0; i < expected.size(); ++i)
+        c.ok &= same_token(c, "greedy token", i, top2(&logits[i * V], V).first, expected[i]);
+}
+
+// The real thing: generate token by token. Slow, as without a KV cache every step recomputes the
+// whole sequence. Stops at the first divergence, since everything after it would differ anyway.
+void generate(Context& c) {
+    const int64_t H = c.model.config().hidden_size, V = c.model.config().vocab_size;
+    const std::vector<Top2> expected = reference_greedy(c);
+    std::vector<int32_t> sequence = c.reference_tokens("tokens");
+    size_t matched = 0;
+    for (; matched < expected.size(); ++matched) {
+        const std::vector<float> hidden = c.model.forward(sequence);
+        const std::vector<float> logits = c.model.logits({hidden.end() - H, hidden.end()});
+        const int32_t token = top2(logits.data(), V).first;
+        if (!same_token(c, "first divergence at token", matched, token, expected[matched])) break;
+        sequence.push_back(expected[matched].first);  // equal to ours, except after a near-tie
+    }
+    c.ok &= matched == expected.size();
+    std::fprintf(stderr, "%s: %zu/%zu generated tokens match\n", c.prompt.c_str(), matched,
+                 expected.size());
+}
+
 const std::map<std::string, std::function<void(Context&)>> kStages = {
-    {"embed_norm", embed_norm},
-    {"attention", attention},
-    {"mlp", mlp},
-    {"stack", stack},
+    {"embed_norm", embed_norm}, {"attention", attention},         {"mlp", mlp},
+    {"stack", stack},           {"greedy_replay", greedy_replay}, {"generate", generate},
 };
 
 }  // namespace
