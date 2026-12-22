@@ -61,9 +61,10 @@ struct Q4A {
 struct LinearParams {
     uint rows;
     uint cols;
+    uint has_bias;
 };
 
-// y = W x for one position per threadgroup row. The unit of work is a quadgroup, which computes one
+// y = W x + b for one position per threadgroup row. The unit of work is a quadgroup, which computes one
 // matrix row: its four threads each take a quarter of the columns, as a contiguous run of blocks, and
 // quad_sum() adds the parts up. A threadgroup is one SIMD group, so 8 quadgroups and 8 rows.
 //
@@ -78,7 +79,8 @@ kernel void gemv(device const uchar* codes [[buffer(0)]],
                  device const uchar* zeros [[buffer(2)]],
                  device const float* x [[buffer(3)]],
                  device float* y [[buffer(4)]],
-                 constant LinearParams& p [[buffer(5)]],
+                 device const bfloat* bias [[buffer(5)]],
+                 constant LinearParams& p [[buffer(6)]],
                  uint2 group [[threadgroup_position_in_grid]],
                  uint quad [[quadgroup_index_in_threadgroup]],
                  uint part [[thread_index_in_quadgroup]]) {
@@ -91,34 +93,20 @@ kernel void gemv(device const uchar* codes [[buffer(0)]],
     float sum = 0;
     for (uint b = begin; b < end; ++b) sum += Format::dot(w, first + b, input + b * 8);
     sum = quad_sum(sum);
+    if (p.has_bias) sum += float(bias[row]);
     if (part == 0) y[group.y * p.rows + row] = sum;
 }
 
 #define INSTANTIATE(name, Format)                                                          \
     template [[host_name("gemv_" name)]] kernel void gemv<Format>(                         \
         device const uchar*, device const half*, device const uchar*, device const float*, \
-        device float*, constant LinearParams&, uint2, uint, uint);
+        device float*, device const bfloat*, constant LinearParams&, uint2, uint, uint);
 INSTANTIATE("BF16", BF16)
 INSTANTIATE("Q8", Q8)
 INSTANTIATE("Q4", Q4)
 INSTANTIATE("Q4A", Q4A)
 
 // ---------------------------------------------------------------- elementwise
-
-// y[t][i] += b[i]
-kernel void add_bias(device const bfloat* b [[buffer(0)]],
-                     device float* y [[buffer(1)]],
-                     constant uint& width [[buffer(2)]],
-                     uint2 id [[thread_position_in_grid]]) {
-    y[id.y * width + id.x] += float(b[id.x]);
-}
-
-// a += b
-kernel void add(device float* a [[buffer(0)]],
-                device const float* b [[buffer(1)]],
-                uint id [[thread_position_in_grid]]) {
-    a[id] += b[id];
-}
 
 // gate = silu(gate) * up
 kernel void swiglu(device float* gate [[buffer(0)]],
@@ -131,21 +119,28 @@ kernel void swiglu(device float* gate [[buffer(0)]],
 struct NormParams {
     uint width;
     float eps;
+    uint has_update;
 };
 
-// y = w * x / sqrt(mean(x^2) + eps). One SIMD group per position; width is a multiple of 4.
-kernel void rms_norm(device const bfloat4* w [[buffer(0)]],
-                     device const float4* x [[buffer(1)]],
-                     device float4* y [[buffer(2)]],
-                     constant NormParams& p [[buffer(3)]],
-                     uint t [[threadgroup_position_in_grid]],
-                     uint lane [[thread_index_in_simdgroup]],
-                     uint lanes [[threads_per_simdgroup]]) {
-    const uint width4 = p.width / 4;
-    x += t * width4;
-    y += t * width4;
+// x += update, then y = w * x / sqrt(mean(x^2) + eps): the end of one block and the start of the next.
+// Without an update, only the second part. One SIMD group per position; width is a multiple of 4.
+kernel void add_and_norm(device const bfloat4* w [[buffer(0)]],
+                         device float4* x [[buffer(1)]],
+                         device const float4* update [[buffer(2)]],
+                         device float4* y [[buffer(3)]],
+                         constant NormParams& p [[buffer(4)]],
+                         uint t [[threadgroup_position_in_grid]],
+                         uint lane [[thread_index_in_simdgroup]],
+                         uint lanes [[threads_per_simdgroup]]) {
+    const uint width4 = p.width / 4, first = t * width4;
+    x += first;
+    y += first;
     float sum = 0;
-    for (uint i = lane; i < width4; i += lanes) sum += dot(x[i], x[i]);
+    for (uint i = lane; i < width4; i += lanes) {
+        float4 v = x[i];
+        if (p.has_update) x[i] = v += update[first + i];
+        sum += dot(v, v);
+    }
     const float scale = rsqrt(simd_sum(sum) / p.width + p.eps);
     for (uint i = lane; i < width4; i += lanes) y[i] = float4(w[i]) * (x[i] * scale);
 }
@@ -161,8 +156,9 @@ struct AttentionParams {
 };
 
 // Rotates pairs (i, i + dim/2) by the angle of position pos. The table holds cos and sin per pair.
-inline void rotate_head(device const float* in, device float* out, device const float2* table,
-                        uint pos, uint dim) {
+template <typename Out>
+inline void rotate_head(device const float* in, Out out, device const float2* table, uint pos,
+                        uint dim) {
     const uint half_dim = dim / 2;
     table += pos * half_dim;
     for (uint i = 0; i < half_dim; ++i) {
@@ -171,15 +167,6 @@ inline void rotate_head(device const float* in, device float* out, device const 
         out[i] = a * c - b * s;
         out[i + half_dim] = b * c + a * s;
     }
-}
-
-// Applies RoPE to the queries in place. Thread (head, position).
-kernel void rope_queries(device float* q [[buffer(0)]],
-                         device const float2* table [[buffer(1)]],
-                         constant AttentionParams& p [[buffer(2)]],
-                         uint2 id [[thread_position_in_grid]]) {
-    device float* head = q + (id.y * p.heads + id.x) * p.dim;
-    rotate_head(head, head, table, p.start + id.y, p.dim);
 }
 
 // Writes rotated keys, and values, into the cache, [kv head][position][dim]. Thread (head, position).
@@ -196,7 +183,7 @@ kernel void store_kv(device const float* k [[buffer(0)]],
     for (uint i = 0; i < p.dim; ++i) value_cache[to + i] = v[from + i];
 }
 
-// Attention of one query head at one position, in a single pass over the cache. The softmax is
+// Attention of one query head (rotated here) at one position, in a single pass over the cache. The softmax is
 // computed as a running sum: it keeps the largest score so far and rescales when a larger one appears,
 // so no list of scores has to be stored, whatever the context length. (MLX's vector attention uses the
 // same trick.)
@@ -207,7 +194,8 @@ kernel void attention(device const float* q [[buffer(0)]],
                       device const float* key_cache [[buffer(1)]],
                       device const float* value_cache [[buffer(2)]],
                       device float* out [[buffer(3)]],
-                      constant AttentionParams& p [[buffer(4)]],
+                      device const float2* table [[buffer(4)]],
+                      constant AttentionParams& p [[buffer(5)]],
                       threadgroup float* shared_total [[threadgroup(0)]],  // [simd groups, 2]
                       threadgroup float4* shared_sum [[threadgroup(1)]],   // [simd groups, dim4]
                       uint2 id [[threadgroup_position_in_grid]],
@@ -221,7 +209,8 @@ kernel void attention(device const float* q [[buffer(0)]],
     const uint dim4 = p.dim / 4;
     const uint row = (id.y * p.heads + id.x) * p.dim;
     const uint cache_row = id.x / (p.heads / p.kv_heads) * p.capacity * p.dim;
-    device const float4* query = (device const float4*)(q + row);
+    float4 query[kMaxDim4];
+    rotate_head(q + row, (thread float*)query, table, p.start + id.y, p.dim);
     device const float4* key = (device const float4*)(key_cache + cache_row) + thread_id * dim4;
     device const float4* value = (device const float4*)(value_cache + cache_row) + thread_id * dim4;
     const float scale = rsqrt(float(p.dim));

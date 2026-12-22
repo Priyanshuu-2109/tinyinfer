@@ -20,11 +20,12 @@ using BufferPtr = NS::SharedPtr<MTL::Buffer>;
 
 // These mirror the structs of the same names in kernels.metal.
 struct LinearParams {
-    uint32_t rows, cols;
+    uint32_t rows, cols, has_bias;
 };
 struct NormParams {
     uint32_t width;
     float eps;
+    uint32_t has_update;
 };
 struct AttentionParams {
     uint32_t heads, kv_heads, dim, start, capacity;
@@ -38,13 +39,13 @@ struct Slice {
 
 // A weight tensor as the kernels see it.
 struct Matrix {
-    Slice codes, scales, zeros;
+    Slice codes, scales, zeros, bias;
     LinearParams shape{};
     DType dtype{};
 };
 
 struct Layer {
-    Slice input_norm, post_attn_norm, q_bias, k_bias, v_bias;
+    Slice input_norm, post_attn_norm;
     Matrix q, k, v, o, gate, up, down;
 };
 
@@ -138,9 +139,9 @@ class MetalBackend : public Backend {
         }
         const ModelWeights& w = file_->weights();
         for (const LayerWeights& l : w.layers)
-            layers_.push_back({slice(l.input_norm), slice(l.post_attn_norm), slice(l.q_bias),
-                               slice(l.k_bias), slice(l.v_bias), matrix(l.q_proj), matrix(l.k_proj),
-                               matrix(l.v_proj), matrix(l.o_proj), matrix(l.gate_proj),
+            layers_.push_back({slice(l.input_norm), slice(l.post_attn_norm),
+                               matrix(l.q_proj, &l.q_bias), matrix(l.k_proj, &l.k_bias),
+                               matrix(l.v_proj, &l.v_bias), matrix(l.o_proj), matrix(l.gate_proj),
                                matrix(l.up_proj), matrix(l.down_proj)});
         final_norm_ = slice(w.final_norm);
         lm_head_ = matrix(w.lm_head);
@@ -155,17 +156,20 @@ class MetalBackend : public Backend {
         throw std::logic_error("Metal: tensor outside every region");
     }
 
-    Matrix matrix(const TensorView& t) const {
+    Matrix matrix(const TensorView& t, const TensorView* bias = nullptr) const {
         if (t.shape[1] % quant::kBlock != 0)
             throw std::runtime_error("Metal: row length must be a multiple of 32");
         if (t.shape[0] % kRowsPerGroup != 0)
             throw std::runtime_error("Metal: row count must be a multiple of 8");
         const Slice s = slice(t);
-        Matrix m{s,
-                 s,
-                 s,
-                 {static_cast<uint32_t>(t.shape[0]), static_cast<uint32_t>(t.shape[1])},
-                 t.dtype};
+        // Unused bindings point at the codes, since every buffer a kernel names must be bound.
+        Matrix m{
+            s,
+            s,
+            s,
+            bias ? slice(*bias) : s,
+            {static_cast<uint32_t>(t.shape[0]), static_cast<uint32_t>(t.shape[1]), bias != nullptr},
+            t.dtype};
         if (quant::is_quantized(t.dtype)) {
             const quant::Layout l = quant::layout(t.dtype, t.shape[0], t.shape[1]);
             m.scales.offset += l.scales_offset;
@@ -272,7 +276,8 @@ class MetalBackend : public Backend {
         set(2, w.zeros);
         set(3, x);
         set(4, y);
-        set_params(5, w.shape);
+        set(5, w.bias);
+        set_params(6, w.shape);
         if (profiling)
             current_ += " " + std::to_string(w.shape.rows) + "x" + std::to_string(w.shape.cols);
         dispatch_groups(w.shape.rows / kRowsPerGroup, T, kSimdWidth);
@@ -281,31 +286,20 @@ class MetalBackend : public Backend {
         linear(w, Slice{x.get(), 0}, y, T);
     }
 
-    void add_bias(const Slice& bias, const BufferPtr& y, uint32_t width, int64_t T) {
-        use("add_bias");
-        set(0, bias);
-        set(1, y);
-        set_params(2, width);
-        dispatch(width, T);
-    }
-
-    void norm(const Slice& weight, const BufferPtr& x, const BufferPtr& y, int64_t T) {
-        use("rms_norm");
+    // normed_ = norm(x_), after adding out_ to x_ if `update` is set.
+    void norm(const Slice& weight, int64_t T, bool update) {
+        use("add_and_norm");
         set(0, weight);
-        set(1, x);
-        set(2, y);
-        set_params(3, NormParams{static_cast<uint32_t>(c_.hidden_size),
-                                 static_cast<float>(c_.rms_norm_eps)});
+        set(1, x_);
+        set(2, out_);
+        set(3, normed_);
+        set_params(4, NormParams{static_cast<uint32_t>(c_.hidden_size),
+                                 static_cast<float>(c_.rms_norm_eps), update});
         dispatch_groups(T, 1, kSimdWidth);
+        barrier();
     }
 
-    void add_to_residual(int64_t T) {
-        use("add");
-        set(0, x_);
-        set(1, out_);
-        dispatch(T * c_.hidden_size);
-    }
-
+    // Both blocks read normed_ and leave their output in out_.
     void encode_attention(int64_t index, int64_t T) {
         const Layer& l = layers_[index];
         const AttentionParams p{static_cast<uint32_t>(c_.num_heads),
@@ -316,21 +310,10 @@ class MetalBackend : public Backend {
             index * c_.num_kv_heads * capacity_ * c_.head_dim() * sizeof(float);
         const Slice keys{keys_.get(), cache_offset}, values{values_.get(), cache_offset};
 
-        norm(l.input_norm, x_, normed_, T);
-        barrier();
         linear(l.q, normed_, q_, T);
         linear(l.k, normed_, k_, T);
         linear(l.v, normed_, v_, T);
         barrier();
-        add_bias(l.q_bias, q_, l.q.shape.rows, T);
-        add_bias(l.k_bias, k_, l.k.shape.rows, T);
-        add_bias(l.v_bias, v_, l.v.shape.rows, T);
-        barrier();
-        use("rope_queries");
-        set(0, q_);
-        set(1, rope_);
-        set_params(2, p);
-        dispatch(c_.num_heads, T);
         use("store_kv");
         set(0, k_);
         set(1, v_);
@@ -345,7 +328,8 @@ class MetalBackend : public Backend {
         set(1, keys);
         set(2, values);
         set(3, heads_);
-        set_params(4, p);
+        set(4, rope_);
+        set_params(5, p);
         // About 32 cached positions per thread, within the limits of one to eight SIMD groups.
         const int64_t groups = std::clamp<int64_t>((length_ + T) / 128, 1, 8);
         encoder_->setThreadgroupMemoryLength(groups * 16, 0);
@@ -354,14 +338,10 @@ class MetalBackend : public Backend {
         barrier();
         linear(l.o, heads_, out_, T);
         barrier();
-        add_to_residual(T);
-        barrier();
     }
 
     void encode_mlp(int64_t index, int64_t T) {
         const Layer& l = layers_[index];
-        norm(l.post_attn_norm, x_, normed_, T);
-        barrier();
         linear(l.gate, normed_, gate_, T);
         linear(l.up, normed_, up_, T);
         barrier();
@@ -371,8 +351,6 @@ class MetalBackend : public Backend {
         dispatch(T * c_.intermediate_size);
         barrier();
         linear(l.down, gate_, out_, T);
-        barrier();
-        add_to_residual(T);
         barrier();
     }
 
@@ -390,12 +368,13 @@ class MetalBackend : public Backend {
 
         begin();
         for (int64_t l = 0; l < c_.num_layers; ++l) {
+            norm(layers_[l].input_norm, T, l > 0);
             encode_attention(l, T);
+            norm(layers_[l].post_attn_norm, T, true);
             encode_mlp(l, T);
         }
         if (wanted > 0) {
-            norm(final_norm_, x_, normed_, T);
-            barrier();
+            norm(final_norm_, T, true);
             linear(lm_head_, Slice{normed_.get(), (T - wanted) * H * sizeof(float)}, logits_,
                    wanted);
         }
