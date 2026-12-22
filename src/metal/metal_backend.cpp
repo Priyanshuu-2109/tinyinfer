@@ -5,6 +5,7 @@
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -105,6 +106,7 @@ class MetalBackend : public Backend {
 
     std::map<std::string, double> profile;  // GPU seconds by kernel, filled while profiling
     bool profiling = false;
+    double last_gpu_seconds = 0;  // of the latest command buffer
 
   private:
     static constexpr int64_t kBatch = 512;       // most positions per command buffer
@@ -234,6 +236,7 @@ class MetalBackend : public Backend {
         commands_->waitUntilCompleted();
         if (commands_->status() == MTL::CommandBufferStatusError)
             throw metal_error("command buffer failed", commands_->error());
+        last_gpu_seconds = commands_->GPUEndTime() - commands_->GPUStartTime();
     }
 
     // Kernels may overlap on the GPU unless a barrier separates them. One is needed wherever a
@@ -265,7 +268,7 @@ class MetalBackend : public Backend {
     void after_dispatch() {
         if (!profiling) return;
         finish();
-        profile[current_] += commands_->GPUEndTime() - commands_->GPUStartTime();
+        profile[current_] += last_gpu_seconds;
         begin();
     }
 
@@ -417,6 +420,17 @@ std::map<std::string, double> profile_metal(std::shared_ptr<const ModelFile> fil
                                             int64_t tokens, int64_t repeats) {
     MetalBackend backend(std::move(file), context + tokens);
     if (context > 0) backend.forward(std::vector<int32_t>(context, 1000), 1);
+    // First the pass as it normally runs, then kernel by kernel.
+    std::map<std::string, double> whole;
+    for (int64_t i = 0; i < repeats; ++i) {
+        backend.truncate(context);
+        const auto start = std::chrono::steady_clock::now();
+        backend.forward(std::vector<int32_t>(tokens, 1000), 1);
+        whole["(wall time)"] +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        whole["(GPU time)"] += backend.last_gpu_seconds;
+    }
+    backend.profile = whole;
     backend.profiling = true;
     for (int64_t i = 0; i < repeats; ++i) {
         backend.truncate(context);
