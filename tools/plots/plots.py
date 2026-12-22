@@ -145,7 +145,7 @@ def heatmap(theme):
         else:
             grid[t["layer"], kinds.index(t["type"])] = t["nll_increase"]
     top = np.sort(grid.ravel())[-1] * 1e3
-    fig, (ax,) = axes(theme, "Where INT4 hurts", "Increase in NLL (thousandths of a nat) when only that tensor is INT4. Below zero: the text became more likely.", size=(6.4, 7.6))
+    fig, (ax,) = axes(theme, "Where INT4 hurts", "Increase in NLL (thousandths of a nat) when only that tensor is INT4. Below 0: it helped.", size=(6.4, 7.6))
     ramp = LinearSegmentedColormap.from_list("ramp", [theme["surface"]] + theme["ramp"])
     image = ax.imshow(np.clip(grid * 1e3, 0, None), aspect="auto", cmap=ramp, vmin=0, vmax=top)
     for layer in range(layers):
@@ -165,7 +165,7 @@ def heatmap(theme):
     ax.spines["bottom"].set_visible(False)
     ax.set_ylabel("Layer", labelpad=8)
     fig.text(0.13, 0.015, f"The tied embedding / output head, not shown: {embedding * 1e3:.1f}", fontsize=9.5, color=theme["ink"])
-    fig.subplots_adjust(top=0.87, bottom=0.05, left=0.12, right=0.98)
+    fig.subplots_adjust(top=0.86, bottom=0.05, left=0.12, right=0.98)
     return fig
 
 
