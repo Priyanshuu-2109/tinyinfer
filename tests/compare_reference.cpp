@@ -153,7 +153,6 @@ bool same_token(const Context& c, const char* what, int64_t index, int32_t ours,
 // The whole forward pass, where errors accumulate from layer to layer.
 void stack(Context& c) {
     const auto& config = c.model.config();
-    const int64_t V = config.vocab_size;
     const std::vector<int32_t> tokens = c.reference_tokens("tokens");
     KVCache cache(config, tokens.size());
     const std::vector<float> hidden =
@@ -161,12 +160,18 @@ void stack(Context& c) {
             c.check(name, x, config.hidden_size);
         });
     c.ok &= c.compared == 4 * config.num_layers + 2;  // every activation was reported
+}
 
-    const std::vector<float> logits = c.model.logits(hidden);
-    c.check("logits", logits, V);
+// Logits of every prompt position from the backend.
+void logits(Context& c) {
+    const int64_t V = c.model.config().vocab_size;
+    const std::vector<int32_t> tokens = c.reference_tokens("tokens");
+    c.backend.truncate(0);
+    const std::vector<float> ours = c.backend.forward(tokens, tokens.size());
     const std::vector<float> reference = c.reference("logits");
-    for (size_t t = 0; t < logits.size() / V; ++t)
-        c.ok &= same_token(c, "top-1 at position", t, top2(&logits[t * V], V).first,
+    c.check("logits", ours, V);
+    for (size_t t = 0; t < tokens.size(); ++t)
+        c.ok &= same_token(c, "top-1 at position", t, top2(&ours[t * V], V).first,
                            top2(&reference[t * V], V));
 }
 
@@ -223,6 +228,7 @@ const std::map<std::string, std::function<void(Context&)>> kStages = {
     {"attention", attention},
     {"mlp", mlp},
     {"stack", stack},
+    {"logits", logits},
     {"greedy_replay", greedy_replay},
     {"generate", [](Context& c) { generate(c, true); }},
     {"generate_uncached", [](Context& c) { generate(c, false); }},

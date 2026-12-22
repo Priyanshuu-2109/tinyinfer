@@ -1,0 +1,225 @@
+// Metal kernels. Matrices are row-major [rows, cols]; activations are FP32, [positions, width].
+// Weight formats are described in quant/quantize.h.
+#include <metal_stdlib>
+using namespace metal;
+
+constant constexpr uint kBlock = 32;
+
+// ---------------------------------------------------------------- weight formats
+
+// Where one matrix lives: codes, and for quantized formats the scales and zero points.
+struct Weights {
+    device const uchar* codes;
+    device const half* scales;
+    device const uchar* zeros;
+};
+
+// Each format provides dot(): the product of 32 consecutive weights of a row with 32 inputs.
+struct BF16 {
+    static constexpr constant uint kBytes = 64;  // per block of 32 weights
+    static float dot(Weights w, ulong block, device const float4* x) {
+        device const bfloat4* q = (device const bfloat4*)(w.codes + block * kBytes);
+        float sum = 0;
+        for (uint i = 0; i < 8; ++i) sum += metal::dot(float4(q[i]), x[i]);
+        return sum;
+    }
+};
+
+struct Q8 {
+    static constexpr constant uint kBytes = 32;
+    static float dot(Weights w, ulong block, device const float4* x) {
+        device const char4* q = (device const char4*)(w.codes + block * kBytes);
+        float sum = 0;
+        for (uint i = 0; i < 8; ++i) sum += metal::dot(float4(q[i]), x[i]);
+        return sum * float(w.scales[block]);
+    }
+};
+
+inline float dot_q4(device const uchar4* q, float zero, device const float4* x) {
+    float sum = 0;
+    for (uint i = 0; i < 4; ++i) {
+        const uchar4 packed = q[i];
+        sum += dot(float4(packed & 15) - zero, x[i]) + dot(float4(packed >> 4) - zero, x[i + 4]);
+    }
+    return sum;
+}
+
+struct Q4 {
+    static constexpr constant uint kBytes = 16;
+    static float dot(Weights w, ulong block, device const float4* x) {
+        return dot_q4((device const uchar4*)(w.codes + block * kBytes), 8, x) *
+               float(w.scales[block]);
+    }
+};
+
+struct Q4A {
+    static constexpr constant uint kBytes = 16;
+    static float dot(Weights w, ulong block, device const float4* x) {
+        return dot_q4((device const uchar4*)(w.codes + block * kBytes), w.zeros[block], x) *
+               float(w.scales[block]);
+    }
+};
+
+// ---------------------------------------------------------------- matrix products
+
+struct LinearParams {
+    uint rows;
+    uint cols;
+};
+
+// y = W x. One thread computes one output row for one position.
+template <typename Format>
+kernel void gemv(device const uchar* codes [[buffer(0)]],
+                 device const half* scales [[buffer(1)]],
+                 device const uchar* zeros [[buffer(2)]],
+                 device const float* x [[buffer(3)]],
+                 device float* y [[buffer(4)]],
+                 constant LinearParams& p [[buffer(5)]],
+                 uint2 id [[thread_position_in_grid]]) {
+    const Weights w{codes, scales, zeros};
+    const uint blocks = p.cols / kBlock;
+    device const float4* input = (device const float4*)(x + id.y * p.cols);
+    float sum = 0;
+    for (uint b = 0; b < blocks; ++b)
+        sum += Format::dot(w, ulong(id.x) * blocks + b, input + b * 8);
+    y[id.y * p.rows + id.x] = sum;
+}
+
+#define INSTANTIATE(name, Format)                                                       \
+    template [[host_name("gemv_" name)]] kernel void gemv<Format>(                      \
+        device const uchar*, device const half*, device const uchar*, device const float*, \
+        device float*, constant LinearParams&, uint2);
+INSTANTIATE("BF16", BF16)
+INSTANTIATE("Q8", Q8)
+INSTANTIATE("Q4", Q4)
+INSTANTIATE("Q4A", Q4A)
+
+// ---------------------------------------------------------------- elementwise
+
+// y[t][i] += b[i]
+kernel void add_bias(device const bfloat* b [[buffer(0)]],
+                     device float* y [[buffer(1)]],
+                     constant uint& width [[buffer(2)]],
+                     uint2 id [[thread_position_in_grid]]) {
+    y[id.y * width + id.x] += float(b[id.x]);
+}
+
+// a += b
+kernel void add(device float* a [[buffer(0)]],
+                device const float* b [[buffer(1)]],
+                uint id [[thread_position_in_grid]]) {
+    a[id] += b[id];
+}
+
+// gate = silu(gate) * up
+kernel void swiglu(device float* gate [[buffer(0)]],
+                   device const float* up [[buffer(1)]],
+                   uint id [[thread_position_in_grid]]) {
+    const float z = gate[id];
+    gate[id] = z / (1 + exp(-z)) * up[id];
+}
+
+struct NormParams {
+    uint width;
+    float eps;
+};
+
+// y = w * x / sqrt(mean(x^2) + eps), one thread per position.
+kernel void rms_norm(device const bfloat* w [[buffer(0)]],
+                     device const float* x [[buffer(1)]],
+                     device float* y [[buffer(2)]],
+                     constant NormParams& p [[buffer(3)]],
+                     uint t [[thread_position_in_grid]]) {
+    x += t * p.width;
+    y += t * p.width;
+    float sum = 0;
+    for (uint i = 0; i < p.width; ++i) sum += x[i] * x[i];
+    const float scale = rsqrt(sum / p.width + p.eps);
+    for (uint i = 0; i < p.width; ++i) y[i] = float(w[i]) * (x[i] * scale);
+}
+
+// ---------------------------------------------------------------- attention
+
+struct AttentionParams {
+    uint heads;
+    uint kv_heads;
+    uint dim;
+    uint start;     // tokens already in the cache
+    uint capacity;  // positions per head in the cache
+};
+
+// Rotates pairs (i, i + dim/2) by the angle of position pos. The table holds cos and sin per pair.
+inline void rotate_head(device const float* in, device float* out, device const float2* table,
+                        uint pos, uint dim) {
+    const uint half_dim = dim / 2;
+    table += pos * half_dim;
+    for (uint i = 0; i < half_dim; ++i) {
+        const float a = in[i], b = in[i + half_dim];
+        const float c = table[i].x, s = table[i].y;
+        out[i] = a * c - b * s;
+        out[i + half_dim] = b * c + a * s;
+    }
+}
+
+// Applies RoPE to the queries in place. Thread (head, position).
+kernel void rope_queries(device float* q [[buffer(0)]],
+                         device const float2* table [[buffer(1)]],
+                         constant AttentionParams& p [[buffer(2)]],
+                         uint2 id [[thread_position_in_grid]]) {
+    device float* head = q + (id.y * p.heads + id.x) * p.dim;
+    rotate_head(head, head, table, p.start + id.y, p.dim);
+}
+
+// Writes rotated keys, and values, into the cache, [kv head][position][dim]. Thread (head, position).
+kernel void store_kv(device const float* k [[buffer(0)]],
+                     device const float* v [[buffer(1)]],
+                     device float* key_cache [[buffer(2)]],
+                     device float* value_cache [[buffer(3)]],
+                     device const float2* table [[buffer(4)]],
+                     constant AttentionParams& p [[buffer(5)]],
+                     uint2 id [[thread_position_in_grid]]) {
+    const uint from = (id.y * p.kv_heads + id.x) * p.dim;
+    const uint to = (id.x * p.capacity + p.start + id.y) * p.dim;
+    rotate_head(k + from, key_cache + to, table, p.start + id.y, p.dim);
+    for (uint i = 0; i < p.dim; ++i) value_cache[to + i] = v[from + i];
+}
+
+// Attention of one query head at one position, in a single pass over the cache. The softmax is
+// computed as a running sum: it keeps the largest score so far and rescales when a larger one appears,
+// so no list of scores has to be stored, whatever the context length.
+kernel void attention(device const float* q [[buffer(0)]],
+                      device const float* key_cache [[buffer(1)]],
+                      device const float* value_cache [[buffer(2)]],
+                      device float* out [[buffer(3)]],
+                      constant AttentionParams& p [[buffer(4)]],
+                      uint2 id [[thread_position_in_grid]]) {
+    constexpr uint kMaxDim4 = 32;  // head_dim <= 128, checked by the host
+    const uint dim4 = p.dim / 4;
+    const uint row = (id.y * p.heads + id.x) * p.dim;
+    const uint cache_row = id.x / (p.heads / p.kv_heads) * p.capacity * p.dim;
+    device const float4* query = (device const float4*)(q + row);
+    device const float4* key = (device const float4*)(key_cache + cache_row);
+    device const float4* value = (device const float4*)(value_cache + cache_row);
+    const float scale = rsqrt(float(p.dim));
+    const uint visible = p.start + id.y + 1;
+
+    float4 sum[kMaxDim4];
+    for (uint i = 0; i < dim4; ++i) sum[i] = 0;
+    float largest = -MAXFLOAT, total = 0;
+    for (uint s = 0; s < visible; ++s, key += dim4, value += dim4) {
+        float score = 0;
+        for (uint i = 0; i < dim4; ++i) score += dot(query[i], key[i]);
+        score *= scale;
+        if (score > largest) {
+            const float shrink = exp(largest - score);
+            for (uint i = 0; i < dim4; ++i) sum[i] *= shrink;
+            total *= shrink;
+            largest = score;
+        }
+        const float weight = exp(score - largest);
+        total += weight;
+        for (uint i = 0; i < dim4; ++i) sum[i] += weight * value[i];
+    }
+    device float4* result = (device float4*)(out + row);
+    for (uint i = 0; i < dim4; ++i) result[i] = sum[i] / total;
+}

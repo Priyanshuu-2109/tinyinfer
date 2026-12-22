@@ -10,6 +10,7 @@
 
 #include "bench.h"
 #include "evaluate.h"
+#include "metal/metal_backend.h"
 #include "model/model_file.h"
 #include "runtime/backend.h"
 #include "sampling/sampler.h"
@@ -30,6 +31,7 @@ commands:
   chat       interactive conversation
   quantize   convert a model: --format or --precision, and --output FILE.tinf
   bench      time prefill and decode, print JSON
+  profile    GPU time per kernel (--context, --tokens), print JSON
   perplexity score a text file (--text), print JSON
   choice     answer multiple-choice questions (--questions), print JSON
 
@@ -40,7 +42,7 @@ options:
   --system TEXT       system message (chat)
   --max-tokens N      most tokens to generate per reply (default 256)
   --context N         KV cache size in tokens (default 4096)
-  --backend KIND      cpu (default) or reference
+  --backend KIND      metal (default), cpu, or reference
   --threads N         CPU threads (default: all cores but two)
   --temperature X     0 is greedy (default: 0 for generate, 0.7 for chat)
   --top-k N           0 is off (default: 0 for generate, 20 for chat)
@@ -256,6 +258,22 @@ int bench(Options& options) {
     return 0;
 }
 
+int profile(Options& options) {
+    const std::string model = options.text("model", kDefaultModel);
+    const std::string precision = options.text("precision", "bf16");
+    const int64_t context = options.count("context", 128), tokens = options.count("tokens", 1);
+    options.reject_unknown();
+    const auto file =
+        std::make_shared<const ModelFile>(model, quant::PrecisionMap::parse(precision));
+    std::string separator = "{";
+    for (const auto& [kernel, seconds] : profile_metal(file, context, tokens, 20)) {
+        std::printf("%s\"%s\": %.3e", separator.c_str(), kernel.c_str(), seconds);
+        separator = ", ";
+    }
+    std::printf("}\n");
+    return 0;
+}
+
 int perplexity(Options& options) {
     const std::string model = options.text("model", kDefaultModel);
     const std::string text = options.text("text", "");
@@ -303,8 +321,14 @@ int chat(Options& options) {
 
 int main(int argc, char** argv) {
     const std::map<std::string, std::function<int(Options&)>> commands = {
-        {"info", info},         {"generate", generate},     {"chat", chat},    {"bench", bench},
-        {"quantize", quantize}, {"perplexity", perplexity}, {"choice", choice}};
+        {"info", info},
+        {"generate", generate},
+        {"chat", chat},
+        {"bench", bench},
+        {"quantize", quantize},
+        {"profile", profile},
+        {"perplexity", perplexity},
+        {"choice", choice}};
     const auto command = commands.find(argc > 1 ? argv[1] : "");
     if (command == commands.end()) {
         std::fputs(kUsage, stderr);

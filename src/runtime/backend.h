@@ -29,7 +29,7 @@ class Backend {
 };
 
 struct BackendOptions {
-    std::string kind = "cpu";  // "cpu", or "reference" for the plain scalar kernels
+    std::string kind = "metal";  // "cpu", "metal", or "reference" for plain scalar code
     int64_t context = 4096;
     std::string
         precision;    // quantize while loading: a format or a JSON map; empty keeps the file's

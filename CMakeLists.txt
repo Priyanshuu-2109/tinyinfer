@@ -24,12 +24,23 @@ FetchContent_Declare(Catch2
   URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz
   URL_HASH SHA256=d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d
   SYSTEM)
-FetchContent_MakeAvailable(json Catch2)
+FetchContent_Declare(metal_cpp
+  URL https://developer.apple.com/metal/cpp/files/metal-cpp_26.4.zip
+  URL_HASH SHA256=4e7587c0f351d782f1f3e7c67c649b40d0ba780c051b2f6729f00ddc61ada28c)
+FetchContent_MakeAvailable(json Catch2 metal_cpp)
+
+set(KERNELS_HEADER ${CMAKE_BINARY_DIR}/generated/metal/kernels_source.h)
+add_custom_command(OUTPUT ${KERNELS_HEADER}
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_SOURCE_DIR}/src/metal/kernels.metal
+    -DOUTPUT=${KERNELS_HEADER} -DNAME=kKernelsSource -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+  DEPENDS src/metal/kernels.metal cmake/embed.cmake)
 
 add_library(tinyinfer_core
   src/cpu/fast.cpp
   src/cpu/kernels.cpp
   src/cpu/thread_pool.cpp
+  src/metal/metal_backend.cpp
+  ${KERNELS_HEADER}
   src/model/config.cpp
   src/model/model_file.cpp
   src/model/safetensors.cpp
@@ -41,7 +52,10 @@ add_library(tinyinfer_core
   src/tokenizer/tokenizer.cpp
   src/tokenizer/unicode.cpp)
 target_include_directories(tinyinfer_core PUBLIC src)
-target_link_libraries(tinyinfer_core PRIVATE nlohmann_json::nlohmann_json)
+target_include_directories(tinyinfer_core PRIVATE ${CMAKE_BINARY_DIR}/generated)
+target_include_directories(tinyinfer_core SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
+target_link_libraries(tinyinfer_core
+  PRIVATE nlohmann_json::nlohmann_json "-framework Metal" "-framework Foundation")
 target_compile_options(tinyinfer_core PRIVATE -Wall -Wextra)
 
 add_executable(tinyinfer src/main.cpp src/bench.cpp src/evaluate.cpp)
@@ -54,6 +68,7 @@ add_executable(tinyinfer_tests
   tests/test_fast.cpp
   tests/test_forward.cpp
   tests/test_kernels.cpp
+  tests/test_metal.cpp
   tests/test_safetensors.cpp
   tests/test_sampler.cpp
   tests/test_tokenizer.cpp
@@ -73,8 +88,13 @@ target_compile_options(compare_reference PRIVATE -Wall -Wextra)
 set(REFERENCE_PROMPTS chat code multilingual short)
 set(REFERENCE_DIRS ${CMAKE_SOURCE_DIR}/models/Qwen2.5-0.5B-Instruct
                    ${CMAKE_SOURCE_DIR}/tools/reference/out)
-foreach(backend reference cpu)
-  foreach(stage embed_norm attention mlp stack greedy_replay generate)
+foreach(backend reference cpu metal)
+  if(backend STREQUAL metal)
+    set(stages logits greedy_replay generate)  # the module stages need the CPU model
+  else()
+    set(stages embed_norm attention mlp stack logits greedy_replay generate)
+  endif()
+  foreach(stage ${stages})
     add_test(NAME "${backend}: ${stage}"
       COMMAND compare_reference ${backend} ${stage} ${REFERENCE_DIRS} ${REFERENCE_PROMPTS})
     set_tests_properties("${backend}: ${stage}" PROPERTIES SKIP_RETURN_CODE 4)

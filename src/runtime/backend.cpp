@@ -5,6 +5,7 @@
 #include <optional>
 #include <stdexcept>
 
+#include "metal/metal_backend.h"
 #include "model/model_file.h"
 #include "runtime/forward.h"
 
@@ -60,6 +61,7 @@ std::unique_ptr<Backend> make_backend(const std::string& model, const BackendOpt
     if (o.kind == "cpu" || o.kind == "reference")
         return std::make_unique<CpuBackend>(file, CpuOptions{o.kind == "reference", o.threads},
                                             o.context);
+    if (o.kind == "metal") return make_metal_backend(file, o);
     throw std::invalid_argument("unknown backend \"" + o.kind + "\"");
 }
 
