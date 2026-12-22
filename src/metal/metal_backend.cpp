@@ -221,7 +221,7 @@ class MetalBackend : public Backend {
 
     void begin() {
         commands_ = queue_->commandBufferWithUnretainedReferences();
-        encoder_ = commands_->computeCommandEncoder();
+        encoder_ = commands_->computeCommandEncoder(MTL::DispatchTypeConcurrent);
     }
 
     void finish() {
@@ -231,6 +231,10 @@ class MetalBackend : public Backend {
         if (commands_->status() == MTL::CommandBufferStatusError)
             throw metal_error("command buffer failed", commands_->error());
     }
+
+    // Kernels may overlap on the GPU unless a barrier separates them. One is needed wherever a
+    // kernel reads what an earlier one wrote.
+    void barrier() { encoder_->memoryBarrier(MTL::BarrierScopeBuffers); }
 
     // Starts a kernel; the caller then sets its arguments and calls dispatch().
     void use(const std::string& kernel) {
@@ -313,12 +317,15 @@ class MetalBackend : public Backend {
         const Slice keys{keys_.get(), cache_offset}, values{values_.get(), cache_offset};
 
         norm(l.input_norm, x_, normed_, T);
+        barrier();
         linear(l.q, normed_, q_, T);
         linear(l.k, normed_, k_, T);
         linear(l.v, normed_, v_, T);
+        barrier();
         add_bias(l.q_bias, q_, l.q.shape.rows, T);
         add_bias(l.k_bias, k_, l.k.shape.rows, T);
         add_bias(l.v_bias, v_, l.v.shape.rows, T);
+        barrier();
         use("rope_queries");
         set(0, q_);
         set(1, rope_);
@@ -332,6 +339,7 @@ class MetalBackend : public Backend {
         set(4, rope_);
         set_params(5, p);
         dispatch(c_.num_kv_heads, T);
+        barrier();
         use("attention");
         set(0, q_);
         set(1, keys);
@@ -343,21 +351,29 @@ class MetalBackend : public Backend {
         encoder_->setThreadgroupMemoryLength(groups * 16, 0);
         encoder_->setThreadgroupMemoryLength(groups * c_.head_dim() * sizeof(float), 1);
         dispatch_groups(c_.num_heads, T, groups * kSimdWidth);
+        barrier();
         linear(l.o, heads_, out_, T);
+        barrier();
         add_to_residual(T);
+        barrier();
     }
 
     void encode_mlp(int64_t index, int64_t T) {
         const Layer& l = layers_[index];
         norm(l.post_attn_norm, x_, normed_, T);
+        barrier();
         linear(l.gate, normed_, gate_, T);
         linear(l.up, normed_, up_, T);
+        barrier();
         use("swiglu");
         set(0, gate_);
         set(1, up_);
         dispatch(T * c_.intermediate_size);
+        barrier();
         linear(l.down, gate_, out_, T);
+        barrier();
         add_to_residual(T);
+        barrier();
     }
 
     // One batch. Leaves the logits of the last `wanted` positions in logits_.
@@ -379,6 +395,7 @@ class MetalBackend : public Backend {
         }
         if (wanted > 0) {
             norm(final_norm_, x_, normed_, T);
+            barrier();
             linear(lm_head_, Slice{normed_.get(), (T - wanted) * H * sizeof(float)}, logits_,
                    wanted);
         }
