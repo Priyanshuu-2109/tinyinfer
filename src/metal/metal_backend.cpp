@@ -109,9 +109,12 @@ class MetalBackend : public Backend {
     double last_gpu_seconds = 0;  // of the latest command buffer
 
   private:
-    static constexpr int64_t kBatch = 512;       // most positions per command buffer
-    static constexpr int64_t kRowsPerGroup = 8;  // rows per threadgroup in gemv
-    static constexpr int64_t kSimdWidth = 32;    // threads per SIMD group, on every Apple GPU
+    static constexpr int64_t kBatch = 512;        // most positions per command buffer
+    static constexpr int64_t kGemmPositions = 4;  // use gemm from this many positions on
+    static constexpr int64_t kRowsPerGroup = 8;   // rows per threadgroup in gemv
+    static constexpr int64_t kTileRows = 32;      // rows and positions per threadgroup in gemm
+    static constexpr int64_t kTilePositions = 16;
+    static constexpr int64_t kSimdWidth = 32;  // threads per SIMD group, on every Apple GPU
 
     void compile() {
         NS::Error* error = nullptr;
@@ -166,8 +169,8 @@ class MetalBackend : public Backend {
     Matrix matrix(const TensorView& t, const TensorView* bias = nullptr) const {
         if (t.shape[1] % quant::kBlock != 0)
             throw std::runtime_error("Metal: row length must be a multiple of 32");
-        if (t.shape[0] % kRowsPerGroup != 0)
-            throw std::runtime_error("Metal: row count must be a multiple of 8");
+        if (t.shape[0] % kTileRows != 0)
+            throw std::runtime_error("Metal: row count must be a multiple of 32");
         const Slice s = slice(t);
         // Unused bindings point at the codes, since every buffer a kernel names must be bound.
         Matrix m{
@@ -195,14 +198,16 @@ class MetalBackend : public Backend {
     void allocate() {
         const int64_t H = c_.hidden_size, F = c_.intermediate_size, D = c_.head_dim();
         const int64_t Q = c_.num_heads * D, KV = c_.num_kv_heads * D;
+        // gemm reads whole tiles, so its inputs have room for one more.
+        const int64_t rows = kBatch + kTilePositions;
         x_ = buffer(kBatch * H);
-        normed_ = buffer(kBatch * H);
+        normed_ = buffer(rows * H);
         out_ = buffer(kBatch * H);
         q_ = buffer(kBatch * Q);
-        heads_ = buffer(kBatch * Q);
+        heads_ = buffer(rows * Q);
         k_ = buffer(kBatch * KV);
         v_ = buffer(kBatch * KV);
-        gate_ = buffer(kBatch * F);
+        gate_ = buffer(rows * F);
         up_ = buffer(kBatch * F);
         keys_ = buffer(c_.num_layers * capacity_ * KV);
         values_ = buffer(c_.num_layers * capacity_ * KV);
@@ -290,7 +295,8 @@ class MetalBackend : public Backend {
     }
 
     void linear(const Matrix& w, const Slice& x, const BufferPtr& y, int64_t T) {
-        use(std::string("gemv_") + dtype_name(w.dtype));
+        const bool many = T >= kGemmPositions;
+        use((many ? "gemm_" : "gemv_") + std::string(dtype_name(w.dtype)));
         set(0, w.codes);
         set(1, w.scales);
         set(2, w.zeros);
@@ -300,7 +306,14 @@ class MetalBackend : public Backend {
         set_params(6, w.shape);
         if (profiling)
             current_ += " " + std::to_string(w.shape.rows) + "x" + std::to_string(w.shape.cols);
-        dispatch_groups(w.shape.rows / kRowsPerGroup, T, kSimdWidth);
+        if (!many) {
+            dispatch_groups(w.shape.rows / kRowsPerGroup, T, kSimdWidth);
+            return;
+        }
+        set_params(7, static_cast<uint32_t>(T));
+        encoder_->setThreadgroupMemoryLength(kTileRows * quant::kBlock * sizeof(float), 0);
+        dispatch_groups(w.shape.rows / kTileRows, (T + kTilePositions - 1) / kTilePositions,
+                        kSimdWidth);
     }
     void linear(const Matrix& w, const BufferPtr& x, const BufferPtr& y, int64_t T) {
         linear(w, Slice{x.get(), 0}, y, T);

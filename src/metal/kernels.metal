@@ -14,13 +14,18 @@ struct Weights {
     device const uchar* zeros;
 };
 
-// Each format provides dot(): the product of 32 consecutive weights of a row with 32 inputs.
+// Each format provides dot(), the product of 32 consecutive weights of a row with 32 inputs, and
+// unpack(), which expands those weights to FP32.
 struct BF16 {
     static float dot(Weights w, ulong block, device const float4* x) {
         device const bfloat4* q = (device const bfloat4*)w.codes + block * 8;
         float sum = 0;
         for (uint i = 0; i < 8; ++i) sum += metal::dot(float4(q[i]), x[i]);
         return sum;
+    }
+    static void unpack(Weights w, ulong block, threadgroup float4* out) {
+        device const bfloat4* q = (device const bfloat4*)w.codes + block * 8;
+        for (uint i = 0; i < 8; ++i) out[i] = float4(q[i]);
     }
 };
 
@@ -30,6 +35,11 @@ struct Q8 {
         float sum = 0;
         for (uint i = 0; i < 8; ++i) sum += metal::dot(float4(q[i]), x[i]);
         return sum * float(w.scales[block]);
+    }
+    static void unpack(Weights w, ulong block, threadgroup float4* out) {
+        device const char4* q = (device const char4*)w.codes + block * 8;
+        const float scale = w.scales[block];
+        for (uint i = 0; i < 8; ++i) out[i] = scale * float4(q[i]);
     }
 };
 
@@ -43,9 +53,20 @@ inline float dot_q4(uint4 packed, float zero, device const float4* x) {
     return sum;
 }
 
+inline void unpack_q4(uint4 packed, float zero, float scale, threadgroup float4* out) {
+    for (uint i = 0; i < 4; ++i) {
+        const uchar4 bytes = as_type<uchar4>(packed[i]);
+        out[i] = scale * (float4(bytes & 15) - zero);
+        out[i + 4] = scale * (float4(bytes >> 4) - zero);
+    }
+}
+
 struct Q4 {
     static float dot(Weights w, ulong block, device const float4* x) {
         return dot_q4(((device const uint4*)w.codes)[block], 8, x) * float(w.scales[block]);
+    }
+    static void unpack(Weights w, ulong block, threadgroup float4* out) {
+        unpack_q4(((device const uint4*)w.codes)[block], 8, w.scales[block], out);
     }
 };
 
@@ -53,6 +74,9 @@ struct Q4A {
     static float dot(Weights w, ulong block, device const float4* x) {
         return dot_q4(((device const uint4*)w.codes)[block], w.zeros[block], x) *
                float(w.scales[block]);
+    }
+    static void unpack(Weights w, ulong block, threadgroup float4* out) {
+        unpack_q4(((device const uint4*)w.codes)[block], w.zeros[block], w.scales[block], out);
     }
 };
 
@@ -97,10 +121,71 @@ kernel void gemv(device const uchar* codes [[buffer(0)]],
     if (part == 0) y[group.y * p.rows + row] = sum;
 }
 
-#define INSTANTIATE(name, Format)                                                          \
-    template [[host_name("gemv_" name)]] kernel void gemv<Format>(                         \
-        device const uchar*, device const half*, device const uchar*, device const float*, \
-        device float*, device const bfloat*, constant LinearParams&, uint2, uint, uint);
+// Y = X W^T + b for many positions. Prefill is limited by arithmetic, not memory, so this uses the
+// GPU's 8x8 matrix instructions. One threadgroup, a single SIMD group, computes a tile of 32 rows by
+// kTilePositions positions. For each block of 32 columns, every thread unpacks one row's block into
+// threadgroup memory, and the group then multiplies it with the matching piece of X.
+constant constexpr uint kTileRows = 32;
+constant constexpr uint kTilePositions = 16;
+
+template <typename Format>
+kernel void gemm(device const uchar* codes [[buffer(0)]],
+                 device const half* scales [[buffer(1)]],
+                 device const uchar* zeros [[buffer(2)]],
+                 device const float* x [[buffer(3)]],
+                 device float* y [[buffer(4)]],
+                 device const bfloat* bias [[buffer(5)]],
+                 constant LinearParams& p [[buffer(6)]],
+                 constant uint& positions [[buffer(7)]],
+                 threadgroup float* tile [[threadgroup(0)]],  // [32, 32]
+                 uint2 group [[threadgroup_position_in_grid]],
+                 uint lane [[thread_index_in_simdgroup]]) {
+    constexpr uint kPieces = kTilePositions / 8;
+    const Weights w{codes, scales, zeros};
+    const uint blocks = p.cols / kBlock;
+    const uint row = group.x * kTileRows, position = group.y * kTilePositions;
+    x += position * p.cols;
+
+    simdgroup_float8x8 sum[kPieces][4];
+    for (uint i = 0; i < kPieces; ++i)
+        for (uint r = 0; r < 4; ++r) sum[i][r] = simdgroup_float8x8(0);
+    const ulong first = ulong(row + lane) * blocks;
+    for (uint b = 0; b < blocks; ++b) {
+        simdgroup_barrier(mem_flags::mem_threadgroup);
+        Format::unpack(w, first + b, (threadgroup float4*)(tile + lane * kBlock));
+        simdgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint c = 0; c < kBlock; c += 8) {
+            simdgroup_float8x8 weights[4], inputs[kPieces];
+            for (uint r = 0; r < 4; ++r)  // transposed: [8 columns, 8 rows]
+                simdgroup_load(weights[r], tile + r * 8 * kBlock + c, kBlock, 0, true);
+            for (uint i = 0; i < kPieces; ++i)
+                simdgroup_load(inputs[i], x + i * 8 * p.cols + b * kBlock + c, p.cols);
+            for (uint i = 0; i < kPieces; ++i)
+                for (uint r = 0; r < 4; ++r)
+                    simdgroup_multiply_accumulate(sum[i][r], inputs[i], weights[r], sum[i][r]);
+        }
+    }
+
+    // Through threadgroup memory, so that padding positions are dropped and the bias is added.
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint i = 0; i < kPieces; ++i)
+        for (uint r = 0; r < 4; ++r)
+            simdgroup_store(sum[i][r], tile + i * 8 * kTileRows + r * 8, kTileRows);
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+    const float b = p.has_bias ? float(bias[row + lane]) : 0;
+    const uint count = min(kTilePositions, positions - position);
+    for (uint t = 0; t < count; ++t)
+        y[(position + t) * p.rows + row + lane] = tile[t * kTileRows + lane] + b;
+}
+
+#define INSTANTIATE(name, Format)                                                                \
+    template [[host_name("gemv_" name)]] kernel void gemv<Format>(                               \
+        device const uchar*, device const half*, device const uchar*, device const float*,       \
+        device float*, device const bfloat*, constant LinearParams&, uint2, uint, uint);         \
+    template [[host_name("gemm_" name)]] kernel void gemm<Format>(                               \
+        device const uchar*, device const half*, device const uchar*, device const float*,       \
+        device float*, device const bfloat*, constant LinearParams&, constant uint&,             \
+        threadgroup float*, uint2, uint);
 INSTANTIATE("BF16", BF16)
 INSTANTIATE("Q8", Q8)
 INSTANTIATE("Q4", Q4)
