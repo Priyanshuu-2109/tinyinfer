@@ -269,6 +269,8 @@ class MetalBackend : public Backend {
         set(3, x);
         set(4, y);
         set_params(5, w.shape);
+        if (profiling)
+            current_ += " " + std::to_string(w.shape.rows) + "x" + std::to_string(w.shape.cols);
         dispatch_groups(w.shape.rows / kRowsPerGroup, T, kSimdWidth);
     }
     void linear(const Matrix& w, const BufferPtr& x, const BufferPtr& y, int64_t T) {

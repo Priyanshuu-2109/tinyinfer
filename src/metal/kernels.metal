@@ -16,9 +16,8 @@ struct Weights {
 
 // Each format provides dot(): the product of 32 consecutive weights of a row with 32 inputs.
 struct BF16 {
-    static constexpr constant uint kBytes = 64;  // per block of 32 weights
     static float dot(Weights w, ulong block, device const float4* x) {
-        device const bfloat4* q = (device const bfloat4*)(w.codes + block * kBytes);
+        device const bfloat4* q = (device const bfloat4*)w.codes + block * 8;
         float sum = 0;
         for (uint i = 0; i < 8; ++i) sum += metal::dot(float4(q[i]), x[i]);
         return sum;
@@ -26,36 +25,33 @@ struct BF16 {
 };
 
 struct Q8 {
-    static constexpr constant uint kBytes = 32;
     static float dot(Weights w, ulong block, device const float4* x) {
-        device const char4* q = (device const char4*)(w.codes + block * kBytes);
+        device const char4* q = (device const char4*)w.codes + block * 8;
         float sum = 0;
         for (uint i = 0; i < 8; ++i) sum += metal::dot(float4(q[i]), x[i]);
         return sum * float(w.scales[block]);
     }
 };
 
-inline float dot_q4(device const uchar4* q, float zero, device const float4* x) {
+// A block of 4-bit codes, times x: weight j is in the low half of byte j, weight j + 16 in the high.
+inline float dot_q4(uint4 packed, float zero, device const float4* x) {
     float sum = 0;
     for (uint i = 0; i < 4; ++i) {
-        const uchar4 packed = q[i];
-        sum += dot(float4(packed & 15) - zero, x[i]) + dot(float4(packed >> 4) - zero, x[i + 4]);
+        const uchar4 bytes = as_type<uchar4>(packed[i]);
+        sum += dot(float4(bytes & 15) - zero, x[i]) + dot(float4(bytes >> 4) - zero, x[i + 4]);
     }
     return sum;
 }
 
 struct Q4 {
-    static constexpr constant uint kBytes = 16;
     static float dot(Weights w, ulong block, device const float4* x) {
-        return dot_q4((device const uchar4*)(w.codes + block * kBytes), 8, x) *
-               float(w.scales[block]);
+        return dot_q4(((device const uint4*)w.codes)[block], 8, x) * float(w.scales[block]);
     }
 };
 
 struct Q4A {
-    static constexpr constant uint kBytes = 16;
     static float dot(Weights w, ulong block, device const float4* x) {
-        return dot_q4((device const uchar4*)(w.codes + block * kBytes), w.zeros[block], x) *
+        return dot_q4(((device const uint4*)w.codes)[block], w.zeros[block], x) *
                float(w.scales[block]);
     }
 };
@@ -67,11 +63,13 @@ struct LinearParams {
     uint cols;
 };
 
-// y = W x for one position per threadgroup row. The unit of work is a quadgroup: its four threads each
-// take a quarter of one matrix row, as a contiguous run of blocks, and quad_sum() adds the parts up. A
-// threadgroup is one SIMD group, so 8 quadgroups and 8 rows. Cutting rows into quarters rather than 32
-// parts keeps every thread busy: this model's rows are 28 or 152 blocks long, multiples of 4 but not
-// of 32.
+// y = W x for one position per threadgroup row. The unit of work is a quadgroup, which computes one
+// matrix row: its four threads each take a quarter of the columns, as a contiguous run of blocks, and
+// quad_sum() adds the parts up. A threadgroup is one SIMD group, so 8 quadgroups and 8 rows.
+//
+// Cutting rows into quarters rather than 32 parts keeps every thread busy: this model's rows are 28 or
+// 152 blocks long, multiples of 4 but not of 32. Giving each thread several rows, to reuse the loaded
+// inputs, was slower (docs/kernels.md).
 constant constexpr uint kRowsPerGroup = 8;
 
 template <typename Format>
