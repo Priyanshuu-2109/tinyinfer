@@ -362,8 +362,9 @@ class MetalBackend : public Backend {
         set(3, heads_);
         set(4, rope_);
         set_params(5, p);
-        // About 32 cached positions per thread, within the limits of one to eight SIMD groups.
-        const int64_t groups = std::clamp<int64_t>((length_ + T) / 128, 1, 8);
+        // For one new token, about 4 cached positions per thread, up to eight SIMD groups. A prompt
+        // has enough positions to fill the GPU with one SIMD group each.
+        const int64_t groups = T >= 16 ? 1 : std::clamp<int64_t>((length_ + T) / 128, 1, 8);
         encoder_->setThreadgroupMemoryLength(groups * 16, 0);
         encoder_->setThreadgroupMemoryLength(groups * c_.head_dim() * sizeof(float), 1);
         dispatch_groups(c_.num_heads, T, groups * kSimdWidth);
