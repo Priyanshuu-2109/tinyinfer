@@ -60,7 +60,7 @@ target_compile_options(compare_reference PRIVATE -Wall -Wextra)
 set(REFERENCE_PROMPTS chat code multilingual short)
 set(REFERENCE_DIRS ${CMAKE_SOURCE_DIR}/models/Qwen2.5-0.5B-Instruct
                    ${CMAKE_SOURCE_DIR}/tools/reference/out)
-foreach(stage embed_norm)
+foreach(stage embed_norm attention)
   add_test(NAME "reference: ${stage}"
     COMMAND compare_reference ${stage} ${REFERENCE_DIRS} ${REFERENCE_PROMPTS})
   set_tests_properties("reference: ${stage}" PROPERTIES SKIP_RETURN_CODE 4)

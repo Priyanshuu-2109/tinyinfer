@@ -89,8 +89,20 @@ void embed_norm(Context& c) {
     c.check("final_norm", c.model.final_norm(c.reference(last)), H);
 }
 
+// The residual stream entering a layer, from the reference.
+std::vector<float> layer_input(const Context& c, int64_t layer) {
+    return c.reference(layer == 0 ? "embed" : layer_name(layer - 1, "mlp_resid"));
+}
+
+void attention(Context& c) {
+    for (int64_t l = 0; l < c.model.config().num_layers; ++l)
+        c.check(layer_name(l, "attn_out"), c.model.attention(l, layer_input(c, l)),
+                c.model.config().hidden_size);
+}
+
 const std::map<std::string, std::function<void(Context&)>> kStages = {
     {"embed_norm", embed_norm},
+    {"attention", attention},
 };
 
 }  // namespace

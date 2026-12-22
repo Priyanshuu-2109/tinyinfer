@@ -1,8 +1,8 @@
 #include "runtime/forward.h"
 
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
-
-#include "cpu/kernels.h"
 
 namespace tinyinfer {
 
@@ -10,7 +10,8 @@ Model::Model(const std::string& dir)
     : config_(load_config(dir + "/config.json")),
       file_(dir + "/model.safetensors"),
       weights_(bind_weights(config_, file_)),
-      eps_(static_cast<float>(config_.rms_norm_eps)) {
+      eps_(static_cast<float>(config_.rms_norm_eps)),
+      rope_(config_.head_dim(), config_.rope_theta, config_.max_position_embeddings) {
     for (const auto& [name, tensor] : file_.tensors())
         if (tensor.dtype != DType::BF16)
             throw std::runtime_error("tensor \"" + name + "\" is " + dtype_name(tensor.dtype) +
@@ -38,12 +39,59 @@ std::vector<float> Model::embed(const std::vector<int32_t>& tokens) const {
     return x;
 }
 
-std::vector<float> Model::final_norm(const std::vector<float>& x) const {
+std::vector<float> Model::normalize(const TensorView& weight, const std::vector<float>& x) const {
     const int64_t T = positions(x), H = config_.hidden_size;
     std::vector<float> out(T * H);
-    for (int64_t t = 0; t < T; ++t)
-        cpu::rms_norm(weights_.final_norm, eps_, &x[t * H], &out[t * H]);
+    for (int64_t t = 0; t < T; ++t) cpu::rms_norm(weight, eps_, &x[t * H], &out[t * H]);
     return out;
+}
+
+std::vector<float> Model::attention(int64_t layer, const std::vector<float>& x) const {
+    const LayerWeights& w = weights_.layers.at(layer);
+    const int64_t T = positions(x), H = config_.hidden_size, D = config_.head_dim();
+    const int64_t Nq = config_.num_heads, Nkv = config_.num_kv_heads;
+    const int64_t queries_per_kv = Nq / Nkv;
+    const float scale = 1.0f / std::sqrt(static_cast<float>(D));
+
+    const std::vector<float> normed = normalize(w.input_norm, x);
+    const auto project = [&](const TensorView& weight, const TensorView& bias) {
+        std::vector<float> y(T * weight.shape[0]);
+        cpu::linear(weight, normed.data(), T, y.data());
+        cpu::add_bias(bias, T, y.data());
+        return y;
+    };
+    std::vector<float> q = project(w.q_proj, w.q_bias);        // [T, Nq, D]
+    std::vector<float> k = project(w.k_proj, w.k_bias);        // [T, Nkv, D]
+    const std::vector<float> v = project(w.v_proj, w.v_bias);  // [T, Nkv, D]
+    for (int64_t t = 0; t < T; ++t) {
+        for (int64_t h = 0; h < Nq; ++h) rope_.apply(&q[(t * Nq + h) * D], t);
+        for (int64_t h = 0; h < Nkv; ++h) rope_.apply(&k[(t * Nkv + h) * D], t);
+    }
+
+    std::vector<float> heads(T * Nq * D, 0.0f), probs(T);
+    for (int64_t t = 0; t < T; ++t) {
+        for (int64_t h = 0; h < Nq; ++h) {
+            const int64_t kv = h / queries_per_kv;  // GQA: neighbouring query heads share a KV head
+            const float* query = &q[(t * Nq + h) * D];
+            // Causal: position t only looks at s <= t, so no mask is needed.
+            for (int64_t s = 0; s <= t; ++s)
+                probs[s] = cpu::dot(query, &k[(s * Nkv + kv) * D], D) * scale;
+            cpu::softmax(probs.data(), t + 1);
+
+            float* head = &heads[(t * Nq + h) * D];
+            for (int64_t s = 0; s <= t; ++s) {
+                const float* value = &v[(s * Nkv + kv) * D];
+                for (int64_t i = 0; i < D; ++i) head[i] += probs[s] * value[i];
+            }
+        }
+    }
+    std::vector<float> out(T * H);
+    cpu::linear(w.o_proj, heads.data(), T, out.data());
+    return out;
+}
+
+std::vector<float> Model::final_norm(const std::vector<float>& x) const {
+    return normalize(weights_.final_norm, x);
 }
 
 }  // namespace tinyinfer

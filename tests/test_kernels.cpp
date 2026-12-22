@@ -69,3 +69,37 @@ TEST_CASE("kernels: rms_norm") {
     cpu::rms_norm(w.view(), 1e-6f, zero, zero);
     CHECK(zero[0] == 0.0f);
 }
+
+TEST_CASE("kernels: linear is row-major over positions, and bias adds to every position") {
+    const Bf16Tensor w({2, 3}, {1, 2, 3, 4, 5, 6});
+    const Bf16Tensor b({2}, {0.5f, -1});
+    const float x[6] = {1, 0, -1, 0, 1, 0};  // two positions
+    float y[4];
+    cpu::linear(w.view(), x, 2, y);
+    CHECK(std::vector<float>(y, y + 4) == std::vector<float>{-2, -2, 2, 5});
+    cpu::add_bias(b.view(), 2, y);
+    CHECK(std::vector<float>(y, y + 4) == std::vector<float>{-1.5f, -3, 2.5f, 4});
+}
+
+TEST_CASE("kernels: softmax") {
+    float x[3] = {1000.0f, 1000.0f + std::log(2.0f), -1000.0f};  // naive exp() would overflow
+    cpu::softmax(x, 3);
+    CHECK_THAT(x[0], WithinAbs(1.0 / 3, 1e-4));
+    CHECK_THAT(x[1], WithinAbs(2.0 / 3, 1e-4));
+    CHECK(x[2] == 0.0f);
+}
+
+TEST_CASE("kernels: rope pairs (i, i + D/2) and rotates by pos * theta^(-2i/D)") {
+    const cpu::Rope rope(4, 100.0, 8);  // frequencies: 1 and 100^(-1/2) = 0.1
+    float at_zero[4] = {1, 2, 3, 4};
+    rope.apply(at_zero, 0);
+    CHECK(at_zero[0] == 1.0f);
+    CHECK(at_zero[3] == 4.0f);
+
+    float v[4] = {1, 1, 0, 0};
+    rope.apply(v, 5);
+    CHECK_THAT(v[0], WithinAbs(std::cos(5.0), 1e-6));
+    CHECK_THAT(v[2], WithinAbs(std::sin(5.0), 1e-6));
+    CHECK_THAT(v[1], WithinAbs(std::cos(0.5), 1e-6));
+    CHECK_THAT(v[3], WithinAbs(std::sin(0.5), 1e-6));
+}
