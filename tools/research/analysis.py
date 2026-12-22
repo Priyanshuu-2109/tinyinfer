@@ -16,6 +16,19 @@ def load(name):
     return json.loads((RESULTS / "research" / name).read_text())
 
 
+def variance_explained(layers, key):
+    """One-way analysis of variance: the share of the differences between tensors that `key` accounts for,
+    and the F statistic (about 1 is what chance alone gives)."""
+    groups = defaultdict(list)
+    for t in layers:
+        groups[t[key]].append(t["nll_increase"])
+    everything = [t["nll_increase"] for t in layers]
+    total = sum((x - mean(everything)) ** 2 for x in everything)
+    between = sum(len(g) * (mean(g) - mean(everything)) ** 2 for g in groups.values())
+    f = (between / (len(groups) - 1)) / ((total - between) / (len(everything) - len(groups)))
+    return {"share": between / total, "f": f}
+
+
 def sensitivity(data):
     tensors = data["tensors"].values()
     total = sum(t["nll_increase"] for t in tensors)
@@ -32,6 +45,8 @@ def sensitivity(data):
         "clearly_helpful": sum(t["nll_increase"] < -2 * t["standard_error"] for t in tensors),
         # Share of the variance between tensors that is not measurement noise.
         "reliability": 1 - noise / variance(t["nll_increase"] for t in layers),
+        "explained_by_type": variance_explained(layers, "type"),
+        "explained_by_layer": variance_explained(layers, "layer"),
         "by_type": {
             kind: {"tensors": len(g), "share_of_parameters": sum(t["parameters"] for t in g) / weights,
                    "share_of_loss": sum(t["nll_increase"] for t in g) / total}

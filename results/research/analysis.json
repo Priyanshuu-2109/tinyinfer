@@ -5,6 +5,14 @@
   "clearly_harmful": 57,
   "clearly_helpful": 11,
   "reliability": 0.8690670730485445,
+  "explained_by_type": {
+   "share": 0.1308268807251908,
+   "f": 4.03892069555519
+  },
+  "explained_by_layer": {
+   "share": 0.16220055320774987,
+   "f": 1.21212363045597
+  },
   "by_type": {
    "q": {
     "tensors": 24,
