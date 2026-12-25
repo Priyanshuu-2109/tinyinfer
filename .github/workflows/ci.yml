@@ -6,6 +6,7 @@ jobs:
   build-and-test:
     runs-on: macos-15  # Apple Silicon
     strategy:
+      fail-fast: false
       matrix:
         include:
           - name: Release
@@ -14,7 +15,7 @@ jobs:
             flags: -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTINYINFER_SANITIZE=ON
     name: ${{ matrix.name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: brew install ninja clang-format
       - run: clang-format --dry-run --Werror $(git ls-files '*.h' '*.cpp')
       - run: cmake -S . -B build -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON ${{ matrix.flags }}

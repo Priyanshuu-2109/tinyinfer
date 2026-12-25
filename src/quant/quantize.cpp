@@ -37,9 +37,11 @@ Block choose_q8(const float* w) {
 // weight of largest magnitude on the -8 end, so all 16 codes are usable. (Idea from llama.cpp's
 // Q4_0.)
 Block choose_q4(const float* w) {
-    float extreme = 0;
-    for (int64_t j = 0; j < kBlock; ++j)
-        if (std::fabs(w[j]) > std::fabs(extreme)) extreme = w[j];
+    // In two steps on purpose: Apple clang 17 gets the one-loop version wrong (docs/bugs.md).
+    float peak = 0;
+    for (int64_t j = 0; j < kBlock; ++j) peak = std::max(peak, std::fabs(w[j]));
+    const float extreme =
+        *std::find_if(w, w + kBlock, [peak](float x) { return std::fabs(x) == peak; });
     return {stored_scale(extreme / -8), 8};
 }
 
