@@ -1,4 +1,4 @@
-"""Step 6: the numbers quoted in docs/research.md, computed from the raw results of the earlier steps.
+"""Step 6: the summary numbers of the study, computed from the raw results of the earlier steps.
 Writes results/research/analysis.json.
 """
 

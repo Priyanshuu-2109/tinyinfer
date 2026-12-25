@@ -7,7 +7,7 @@
   "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
   "power": "AC",
   "low_power_mode": false,
-  "commit": "d5c32d7",
+  "commit": "3ec5a70",
   "peak_memory_gbps": 120.0
  },
  "prompt_tokens": 512,

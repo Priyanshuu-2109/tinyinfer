@@ -94,7 +94,7 @@ struct LinearParams {
 //
 // Cutting rows into quarters rather than 32 parts keeps every thread busy: this model's rows are 28 or
 // 152 blocks long, multiples of 4 but not of 32. Giving each thread several rows, to reuse the loaded
-// inputs, was slower (docs/kernels.md).
+// inputs, was slower (tools/bench/experiments.py).
 constant constexpr uint kRowsPerGroup = 8;
 
 template <typename Format>

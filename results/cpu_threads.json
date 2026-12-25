@@ -7,7 +7,7 @@
   "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
   "power": "AC",
   "low_power_mode": false,
-  "commit": "e45aaef",
+  "commit": "64f51fe",
   "peak_memory_gbps": 120.0
  },
  "format": "bf16",

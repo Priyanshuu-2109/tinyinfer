@@ -57,7 +57,6 @@ INT4 costs quality, but not evenly. Quantizing each of the 169 weight matrices a
 0.6% of the weights, cause 21% of the loss**. Keeping just those in INT8 recovers 20% of the loss for 1.4 MB, and a ranking by
 measured loss per byte recovers 39% for 8.6 MB and 2.5% of the speed. Protecting the first and last layers, a common rule, recovers 14% for 15 MB.
 Cheap signals such as rounding error did not predict the sensitive tensors, and accuracy on ARC-Easy did not improve measurably.
-[Full study](docs/research.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/pareto-dark.png">
@@ -78,10 +77,10 @@ model size: about 120 for BF16 on this chip, and over 400 for INT4. That makes q
 bandwidth reached the right way to judge an engine.
 
 **Quantization.** Each block of 32 weights stores one FP16 scale and 32 small integers. The kernels multiply the integers directly
-and apply the scale once per block, so full-size weights never exist in memory. [Formats and quality](docs/quantization.md)
+and apply the scale once per block, so full-size weights never exist in memory.
 
 **The GEMV kernel**, through which all weights pass. Four GPU threads share each matrix row, since this model's rows are 28 or 152
-blocks long: multiples of 4, but not of the 32 threads in a SIMD group. [Kernels and optimisation log](docs/kernels.md)
+blocks long: multiples of 4, but not of the 32 threads in a SIMD group.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/timeline-dark.png">
@@ -102,8 +101,6 @@ blocks long: multiples of 4, but not of the 32 threads in a SIMD group. [Kernels
 - **Two strings out of 5,667** were tokenized differently, because of a Unicode version mismatch.
 - **Tests that never ran**, noticed only because the test count had not changed.
 - **Optimisations that were not**: kernel fusion, a standard trick, made decode 2% slower.
-
-[The full stories](docs/bugs.md)
 
 ## Limitations
 
@@ -134,13 +131,13 @@ python tools/eval/download.py && python tools/eval/quality.py && python tools/ev
 python tools/plots/plots.py && python tools/report/tables.py   # every figure and table
 ```
 
-The study's commands are in [research.md](docs/research.md). Raw measurements are in [results/](results).
+The mixed-precision study (about two and a half hours; the long steps can be interrupted and resumed):
 
-## Documents
+```bash
+for step in sensitivity proxies policies speed analysis; do python tools/research/$step.py; done
+```
 
-[The whole project explained](docs/GUIDE.md) · [Report](docs/REPORT.md) ([PDF](docs/REPORT.pdf)) · [Summary](docs/SUMMARY.md) ·
-[Model](docs/model.md) · [Design](docs/design.md) · [Quantization](docs/quantization.md) · [Kernels](docs/kernels.md) ·
-[Research](docs/research.md) · [Bugs](docs/bugs.md) · [Interview notes](docs/interview-notes.md)
+Raw measurements are in [results/](results).
 
 ## Acknowledgements
 
